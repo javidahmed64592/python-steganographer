@@ -5,8 +5,6 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: python-steganographer
-    ports:
-      - "${PORT:-8000}:${PORT:-8000}"
     environment:
       - HOST=${HOST:-0.0.0.0}
       - PORT=${PORT:-8000}
@@ -14,4 +12,10 @@ services:
     volumes:
       - ./.env:/app/.env
       - ./logs:/app/logs
+    networks:
+      - authnet
     restart: unless-stopped
+
+networks:
+  authnet:
+    external: true

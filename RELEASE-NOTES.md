@@ -17,12 +17,9 @@ cp .env.example .env
 docker compose up -d
 ```
 
-### Access Points
+### Access
 
-- **Web Application**: http://localhost:8000
-- **API Server**: http://localhost:8000/api
-- **Swagger UI**: http://localhost:8000/api/docs
-- **ReDoc**: http://localhost:8000/api/redoc
+The container publishes no ports. It joins the `authnet` Docker network created by [rocket-auth-server](https://github.com/javidahmed64592/rocket-auth-server), whose nginx proxy serves it behind a login. See the README for details.
 
 ### Documentation
 

@@ -64,6 +64,18 @@ Rename `.env.example` to `.env` and edit it to configure the server.
 - `HOST`: Server host address (default: 0.0.0.0)
 - `PORT`: Server port (default: 8000)
 
+### Network Access
+
+The container publishes no ports, so it can only be reached through the [rocket-auth-server](https://github.com/javidahmed64592/rocket-auth-server) nginx proxy, which handles login.
+Both stacks share the `authnet` Docker network, so start rocket-auth-server first to create it.
+Nginx reaches this app at `http://python-steganographer:<PORT>`.
+
+To run it without the proxy for local development, use the override file from this repository, which publishes the port on `127.0.0.1` only:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build -d
+```
+
 ### Managing the Container
 
 ```sh

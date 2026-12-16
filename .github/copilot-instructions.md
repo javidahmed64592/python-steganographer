@@ -62,6 +62,7 @@ uv run -m ty check .             # Type checking
 uv run -m ruff check .           # Linting
 
 # Docker Development
+export COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml  # Publish on 127.0.0.1, no authnet needed
 docker compose up --build -d     # Build + start all services
 docker compose logs -f python-steganographer  # View logs
 docker compose down              # Stop and remove containers
@@ -154,7 +155,8 @@ All PRs must pass:
 - `helpers.py` - Utility functions for byte/string/bit conversions
 - `models.py` - All Pydantic models (SteganographerServerConfig, API request/response models)
 - `constants.py` - DCT defaults, key sizes, bit mappings
-- `docker-compose.yml` - Container stack
+- `docker-compose.yml` - Container stack (no published ports, joins the external `authnet` network)
+- `docker-compose.dev.yml` - Local development and CI override (publishes the port on `127.0.0.1`)
 
 ### Key Algorithms
 

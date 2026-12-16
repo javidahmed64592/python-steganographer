@@ -60,7 +60,7 @@ jobs:
       - uses: javidahmed64592/actions-template-python/actions/setup/setup-node@main
         if: steps.check-frontend-exists.outputs.exists == 'true'
 
-      - uses: javidahmed64592/actions-template-python/actions/ci/npm-code-check@main
+      - uses: javidahmed64592/actions-template-python/actions/ci/npm-code-check@add-npm-audit
         if: steps.check-frontend-exists.outputs.exists == 'true'
 
   npm-tests:

@@ -1,6 +1,3 @@
-# Static
-static/
-
 # Python
 __pycache__/
 *.py[cod]
@@ -60,8 +57,9 @@ docker-compose.dev.yml
 tests/
 
 # Frontend build artifacts
-python-steganographer-frontend/node_modules/
 python-steganographer-frontend/.next/
+python-steganographer-frontend/coverage/
+python-steganographer-frontend/node_modules/
 python-steganographer-frontend/out/
 
 # Static files (built in Docker)

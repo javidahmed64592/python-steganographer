@@ -1,12 +1,12 @@
-"use client";
+import { site } from "@/lib/site";
 
 const Footer = () => {
   return (
     <footer className="fixed bottom-0 left-0 right-0 z-40 border-t border-terminal-border bg-background-secondary px-4 py-3">
       <div className="container mx-auto max-w-6xl">
         <div className="flex flex-wrap justify-center gap-4 text-center font-mono text-sm text-text-muted">
-          <span className="text-neon-green">python@steganographer:~$</span>
-          <span>uv run python-steganographer</span>
+          <span className="text-neon-green">{site.prompt}</span>
+          <span>{site.command}</span>
         </div>
       </div>
     </footer>

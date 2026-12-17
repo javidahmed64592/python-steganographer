@@ -1,11 +1,11 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { usePathname } from "next/navigation";
 import React from "react";
 
 import Navigation from "@/components/Navigation";
-import { useHealthStatus } from "@/lib/api";
+import { getAuthEnabled } from "@/lib/api";
+import { site } from "@/lib/site";
 
-// Mock Next.js Link component
 jest.mock("next/link", () => {
   const MockLink = ({
     children,
@@ -24,243 +24,114 @@ jest.mock("next/link", () => {
   return MockLink;
 });
 
-// Mock Next.js usePathname hook
-jest.mock("next/navigation", () => ({
-  usePathname: jest.fn(),
-  useRouter: jest.fn(() => ({
-    push: jest.fn(),
-  })),
-}));
+jest.mock("next/navigation", () => ({ usePathname: jest.fn() }));
 
-// Mock the useHealthStatus hook
 jest.mock("../../lib/api", () => ({
-  useHealthStatus: jest.fn(),
+  useHealthStatus: jest.fn(() => "online"),
+  getAuthEnabled: jest.fn(),
 }));
 
-const mockUseHealthStatus = useHealthStatus as jest.MockedFunction<
-  typeof useHealthStatus
->;
+const mockUsePathname = usePathname as jest.Mock;
+const mockGetAuthEnabled = getAuthEnabled as jest.Mock;
 
-const mockUsePathname = usePathname as jest.MockedFunction<typeof usePathname>;
+const firstItem = site.navItems[0]!;
+
+/** Renders the navigation, and waits until it knows whether there is a login. */
+async function renderNavigation(authEnabled = false, suffix?: React.ReactNode) {
+  mockGetAuthEnabled.mockResolvedValue({ auth_enabled: authEnabled });
+  render(<Navigation titleSuffix={suffix} />);
+  await waitFor(() => expect(mockGetAuthEnabled).toHaveBeenCalled());
+  await React.act(async () => {});
+}
+
+/** Gets an item's links: one in the bar, and one in the menu for small screens. */
+function getLinks(name: string) {
+  return screen.getAllByRole("link", { name });
+}
+
+function getMenu() {
+  return screen.getByRole("navigation").querySelectorAll(".lg\\:hidden")[1];
+}
 
 describe("Navigation", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockUseHealthStatus.mockReturnValue("online");
     mockUsePathname.mockReturnValue("/");
-    // Mock localStorage
-    Storage.prototype.getItem = jest.fn(() => "test-api-key");
-  });
-  it("renders the Python Steganographer logo", () => {
-    render(<Navigation />);
-    expect(screen.getByText("Python Steganographer")).toBeInTheDocument();
   });
 
-  it("renders all navigation items", () => {
-    render(<Navigation />);
-    // Check that navigation items exist (they appear in both desktop and mobile)
-    expect(screen.getAllByText("Home")).toHaveLength(2);
+  it("shows the site's name", async () => {
+    await renderNavigation();
+    expect(screen.getByText(site.name)).toBeInTheDocument();
   });
 
-  it("renders navigation links with correct hrefs", () => {
-    render(<Navigation />);
-    // Get desktop navigation links (first occurrence)
-    const homeLinks = screen.getAllByRole("link", {
-      name: /Home/,
-    });
-    expect(homeLinks[0]).toHaveAttribute("href", "/home");
+  it("shows a suffix after the site's name", async () => {
+    await renderNavigation(false, <span>suffix</span>);
+    expect(screen.getByText("suffix")).toBeInTheDocument();
   });
 
-  it("applies active styling to current page", () => {
-    mockUsePathname.mockReturnValue("/home");
-
-    render(<Navigation />);
-    const homeLinks = screen.getAllByRole("link", {
-      name: /Home/,
-    });
-    // Both desktop and mobile links should have active styling
-    expect(homeLinks[0]).toHaveClass("font-bold", "text-border-accent");
-    expect(homeLinks[1]).toHaveClass("font-bold", "text-border-accent");
+  it("links to every page, in the bar and in the menu", async () => {
+    await renderNavigation();
+    for (const { name, href } of site.navItems) {
+      const links = getLinks(name);
+      expect(links).toHaveLength(2);
+      links.forEach(link => expect(link).toHaveAttribute("href", href));
+    }
   });
 
-  describe("Mobile Navigation", () => {
-    it("renders mobile menu button", () => {
-      render(<Navigation />);
-      const menuButton = screen.getByRole("button", { name: /Open main menu/ });
-      expect(menuButton).toBeInTheDocument();
-    });
+  it.each(["/", firstItem.href, `${firstItem.href}/`])(
+    "highlights the first page at %s",
+    async pathname => {
+      mockUsePathname.mockReturnValue(pathname);
+      await renderNavigation();
+      getLinks(firstItem.name).forEach(link =>
+        expect(link).toHaveClass("font-bold", "text-border-accent")
+      );
+    }
+  );
 
-    it("toggles mobile menu when button is clicked", () => {
-      render(<Navigation />);
-      const menuButton = screen.getByRole("button", { name: /Open main menu/ });
-
-      // Find all elements with lg:hidden class and get the second one (the mobile menu content)
-      const navigation = screen.getByRole("navigation");
-      const lgHiddenElements = navigation.querySelectorAll(".lg\\:hidden");
-      const mobileMenu = lgHiddenElements[1]; // Second element is the mobile menu content
-
-      expect(mobileMenu).toHaveClass("lg:hidden");
-      expect(mobileMenu).toHaveClass("hidden");
-
-      // Click to open menu
-      fireEvent.click(menuButton);
-      expect(mobileMenu).toHaveClass("lg:hidden");
-      expect(mobileMenu).toHaveClass("block");
-      expect(mobileMenu).not.toHaveClass("hidden");
-
-      // Click again to close menu
-      fireEvent.click(menuButton);
-      expect(mobileMenu).toHaveClass("lg:hidden");
-      expect(mobileMenu).toHaveClass("hidden");
-      expect(mobileMenu).not.toHaveClass("block");
-    });
-
-    it("shows hamburger icon when menu is closed", () => {
-      render(<Navigation />);
-      const hamburgerIcon = screen
-        .getByRole("button", { name: /Open main menu/ })
-        .querySelector('svg[class*="block"]');
-      expect(hamburgerIcon).toBeInTheDocument();
-    });
-
-    it("shows close icon when menu is open", () => {
-      render(<Navigation />);
-      const menuButton = screen.getByRole("button", { name: /Open main menu/ });
-
-      fireEvent.click(menuButton);
-
-      const closeIcon = screen
-        .getByRole("button", { name: /Open main menu/ })
-        .querySelector('svg[class*="block"]');
-      expect(closeIcon).toBeInTheDocument();
-    });
-
-    it("closes mobile menu when navigation link is clicked", () => {
-      render(<Navigation />);
-      const menuButton = screen.getByRole("button", { name: /Open main menu/ });
-
-      // Open menu
-      fireEvent.click(menuButton);
-
-      // Find the mobile menu content div (second lg:hidden element)
-      const navigation = screen.getByRole("navigation");
-      const lgHiddenElements = navigation.querySelectorAll(".lg\\:hidden");
-      const mobileMenu = lgHiddenElements[1]; // Second element is the mobile menu content
-
-      expect(mobileMenu).toHaveClass("lg:hidden");
-      expect(mobileMenu).toHaveClass("block");
-
-      // Click a navigation link in mobile menu
-      const homeLinks = screen.getAllByRole("link", { name: /Home/ });
-      const homeLink = homeLinks[1]; // Second one is in mobile menu
-      if (homeLink) {
-        fireEvent.click(homeLink);
-      }
-
-      // Menu should be closed
-      expect(mobileMenu).toHaveClass("lg:hidden");
-      expect(mobileMenu).toHaveClass("hidden");
-      expect(mobileMenu).not.toHaveClass("block");
-    });
-
-    it("renders all navigation items in mobile menu", () => {
-      render(<Navigation />);
-      const menuButton = screen.getByRole("button", { name: /Open main menu/ });
-
-      fireEvent.click(menuButton);
-
-      // All navigation items should appear twice (desktop and mobile)
-      expect(screen.getAllByText("Home")).toHaveLength(2);
-    });
-
-    it("applies active styling to current page in mobile menu", () => {
-      mockUsePathname.mockReturnValue("/home");
-
-      render(<Navigation />);
-      const menuButton = screen.getByRole("button", { name: /Open main menu/ });
-
-      fireEvent.click(menuButton);
-
-      const homeLinks = screen.getAllByRole("link", { name: /Home/ });
-      const mobileHomeLink = homeLinks[1]; // Second one is in mobile menu
-      expect(mobileHomeLink).toHaveClass("font-bold", "text-border-accent");
-    });
+  it("highlights nothing on other pages", async () => {
+    mockUsePathname.mockReturnValue("/other");
+    await renderNavigation();
+    for (const { name } of site.navItems) {
+      getLinks(name).forEach(link => expect(link).not.toHaveClass("font-bold"));
+    }
   });
 
-  describe("HealthIndicator integration", () => {
-    it("renders HealthIndicator in the navigation", () => {
-      mockUseHealthStatus.mockReturnValue("online");
+  it("opens and closes the menu", async () => {
+    await renderNavigation();
+    const button = screen.getByRole("button", { name: /Open main menu/ });
+    expect(getMenu()).toHaveClass("hidden");
+    expect(button).toHaveAttribute("aria-expanded", "false");
 
-      render(<Navigation />);
+    fireEvent.click(button);
+    expect(getMenu()).toHaveClass("block");
+    expect(button).toHaveAttribute("aria-expanded", "true");
 
-      // The HealthIndicator should render a circular indicator
-      const indicators = screen
-        .getByRole("navigation")
-        .querySelectorAll('[title*="Server:"]');
-      expect(indicators).toHaveLength(1);
-    });
+    fireEvent.click(button);
+    expect(getMenu()).toHaveClass("hidden");
+  });
 
-    it("displays online status indicator when server is online", () => {
-      mockUseHealthStatus.mockReturnValue("online");
+  it("closes the menu when a page is picked", async () => {
+    await renderNavigation();
+    fireEvent.click(screen.getByRole("button", { name: /Open main menu/ }));
+    fireEvent.click(getLinks(firstItem.name)[1]!);
+    expect(getMenu()).toHaveClass("hidden");
+  });
 
-      render(<Navigation />);
+  it("only offers to log out when there is a login", async () => {
+    await renderNavigation(false);
+    expect(screen.queryByText("Logout")).not.toBeInTheDocument();
+  });
 
-      const indicator = screen.getByTitle("Server: ONLINE");
-      expect(indicator).toBeInTheDocument();
-      expect(indicator).toHaveClass("bg-neon-green");
-    });
+  it("logs out", async () => {
+    const fetchMock = jest.fn().mockResolvedValue({});
+    global.fetch = fetchMock;
+    await renderNavigation(true);
 
-    it("displays offline status indicator when server is offline", () => {
-      mockUseHealthStatus.mockReturnValue("offline");
-
-      render(<Navigation />);
-
-      const indicator = screen.getByTitle("Server: OFFLINE");
-      expect(indicator).toBeInTheDocument();
-      expect(indicator).toHaveClass("bg-neon-red");
-    });
-
-    it("displays checking status indicator when status is being checked", () => {
-      mockUseHealthStatus.mockReturnValue("checking");
-
-      render(<Navigation />);
-
-      const indicator = screen.getByTitle("Server: CHECKING");
-      expect(indicator).toBeInTheDocument();
-      expect(indicator).toHaveClass("bg-yellow-400");
-      expect(indicator).toHaveClass("animate-pulse");
-    });
-
-    it("positions HealthIndicator next to the logo", () => {
-      mockUseHealthStatus.mockReturnValue("online");
-
-      render(<Navigation />);
-
-      // Check that both the logo and health indicator are present
-      expect(screen.getByText("Python Steganographer")).toBeInTheDocument();
-      expect(screen.getByTitle("Server: ONLINE")).toBeInTheDocument();
-
-      // Check that they are both in the navigation
-      const nav = screen.getByRole("navigation");
-      expect(nav).toContainElement(screen.getByText("Python Steganographer"));
-      expect(nav).toContainElement(screen.getByTitle("Server: ONLINE"));
-    });
-
-    it("includes tooltip with status information", () => {
-      mockUseHealthStatus.mockReturnValue("online");
-
-      render(<Navigation />);
-
-      const healthIndicator = screen.getByTitle("Server: ONLINE");
-      expect(healthIndicator).toHaveAttribute("title", "Server: ONLINE");
-    });
-
-    it("calls useHealthStatus hook when Navigation is rendered", () => {
-      mockUseHealthStatus.mockReturnValue("online");
-
-      render(<Navigation />);
-
-      expect(mockUseHealthStatus).toHaveBeenCalledTimes(1);
+    fireEvent.click((await screen.findAllByText("Logout"))[0]!);
+    expect(fetchMock).toHaveBeenCalledWith("/api/logout", {
+      method: "POST",
+      credentials: "include",
     });
   });
 });

@@ -3,10 +3,11 @@ import type { Metadata } from "next";
 import "./globals.css";
 import Footer from "@/components/Footer";
 import Navigation from "@/components/Navigation";
+import { site } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: "Python Steganographer",
-  description: "FastAPI based steganography server.",
+  title: site.name,
+  description: site.description,
   keywords: [
     "steganography",
     "lsb",

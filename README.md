@@ -10,71 +10,75 @@
 <!-- omit from toc -->
 # Python Steganographer
 
-A production-ready FastAPI steganography server with hybrid encryption built on [python-template-server](https://github.com/javidahmed64592/python-template-server).
-Hide encrypted messages in images using LSB or DCT algorithms with comprehensive API security.
+Hides messages in images, and reads them back. The changes to the image are too small to see.
 
 <!-- omit from toc -->
 ## Table of Contents
 - [Features](#features)
-  - [Steganography Capabilities](#steganography-capabilities)
-  - [Security Features](#security-features)
+- [How Private Is It?](#how-private-is-it)
+- [Choosing an Image and an Algorithm](#choosing-an-image-and-an-algorithm)
+- [Prerequisites](#prerequisites)
 - [Quick Start](#quick-start)
   - [Installation](#installation)
   - [Configuration](#configuration)
+  - [Network Access](#network-access)
   - [Managing the Container](#managing-the-container)
+- [API](#api)
+- [Development](#development)
 - [License](#license)
 
 ## Features
 
-### Steganography Capabilities
+- **Encode:** hide a message in an image, and download the result
+- **Decode:** read a message from an image
+- **Capacity:** see how much an image can hold
+- **Two algorithms:** LSB changes the last bit of each pixel, and DCT changes the frequencies in blocks of pixels
 
-**Dual Algorithm Support**:
-- **LSB (Least Significant Bit)**: High capacity, fast encoding/decoding, ideal for lossless formats (PNG)
-- **DCT (Discrete Cosine Transform)**: JPEG-compression resistant, robust to image transformations
+## How Private Is It?
 
-**Operations**:
-- **Encode**: Hide encrypted messages in images with base64 input/output
-- **Decode**: Extract and decrypt hidden messages from images
-- **Capacity Check**: Calculate maximum message size for any image
+It hides messages, but **doesn't keep them secret from someone who knows to look**. Each message is encrypted with a new AES key, which is encrypted with a new RSA key, but the RSA private key is hidden in the image too. Anyone with the image and this app can read the message.
 
-**Flexible Image Handling**:
-- Supports multiple formats
-- Base64 encoding for API transmission
-- Configurable output formats
-- Maintains image dimensions and quality
+## Choosing an Image and an Algorithm
 
-### Security Features
+**Use PNG images.** The result is saved in the format of the image you upload, and a format that loses detail, such as JPEG, destroys the message. So does sending the result through an app that compresses images.
 
-**Hybrid Encryption Architecture**:
-- **RSA-2048**: Asymmetric encryption for secure key exchange
-- **AES-256-CFB**: Symmetric encryption for message data
-- **Random IV**: Unique initialization vector for each operation
-- **Multi-Channel Embedding**: Data distributed across RGB channels
+| | LSB | DCT |
+| --- | --- | --- |
+| Holds | One bit per pixel, in each colour channel | One bit per block of 8 × 8 pixels, in each colour channel |
+| Smallest square image | About 120 × 120 pixels | About 900 × 900 pixels |
+
+An image has to fit the keys as well as the message, which is why small images don't work even for short messages. Decode with the algorithm that the message was encoded with.
+
+## Prerequisites
+
+- [Docker](https://docs.docker.com/get-docker/) with the Compose plugin
+- [rocket-auth-server](https://github.com/javidahmed64592/rocket-auth-server), or another nginx setup that puts a login in front of the app
 
 ## Quick Start
 
 ### Installation
 
-Download the latest release from [GitHub Releases](https://github.com/javidahmed64592/python-steganographer/releases).
+Download the latest release from [GitHub Releases](https://github.com/javidahmed64592/python-steganographer/releases) and extract it.
 
 ### Configuration
 
 Rename `.env.example` to `.env` and edit it to configure the server.
 
-- `HOST`: Server host address (default: 0.0.0.0)
-- `PORT`: Server port (default: 8000)
+| Variable | Description |
+| --- | --- |
+| `HOST` | Address to listen on (default: `0.0.0.0`) |
+| `PORT` | Port to listen on (default: `8000`) |
+| `NGINX_PROXY_URL` | Public address of the site, such as `https://steganographer.example.com`. Requests that don't come through nginx are redirected there. |
+
+The DCT and encryption settings are in [`config.json`](configuration/config.json). Images can only be decoded with the settings they were encoded with, so changing them makes existing images unreadable.
 
 ### Network Access
 
-The container publishes no ports, so it can only be reached through the [rocket-auth-server](https://github.com/javidahmed64592/rocket-auth-server) nginx proxy, which handles login.
-Both stacks share the `authnet` Docker network, so start rocket-auth-server first to create it.
-Nginx reaches this app at `http://python-steganographer:<PORT>`.
+There is no login in the app itself. The container publishes no ports, so it can only be reached through the [rocket-auth-server](https://github.com/javidahmed64592/rocket-auth-server) nginx proxy, which asks for a login first.
 
-To run it without the proxy for local development, use the override file from this repository, which publishes the port on `127.0.0.1` only:
+Both join the `authnet` Docker network, which rocket-auth-server creates, so start that one first. Then follow [its steps for adding a site](https://github.com/javidahmed64592/rocket-auth-server#adding-a-new-protected-site). nginx reaches this app at `http://python-steganographer:<PORT>`.
 
-```sh
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build -d
-```
+To try the app on your own computer without the proxy, see [Development](#development).
 
 ### Managing the Container
 
@@ -92,10 +96,38 @@ docker compose pull && docker compose up -d
 docker compose logs -f python-steganographer
 ```
 
-**Note:** You may need to add your user to the Docker group and log out/in for permission changes to take effect:
+## API
+
+The page uses the API at `/api`, which other programs can use too. Images are sent and returned as base64, and `algorithm` is `lsb` or `dct`.
+
+| Method | Path | Body | Returns |
+| --- | --- | --- | --- |
+| GET | `/api/health` | | That the server is running |
+| POST | `/api/image/encode` | `image_data`, `message`, `algorithm`, `output_format` | `image_data` |
+| POST | `/api/image/decode` | `image_data`, `algorithm` | `decoded_message` |
+| POST | `/api/image/capacity` | `image_data`, `algorithm` | `capacity_characters`, for one colour channel |
+
+For example, to hide a message in `image.png` with the app running on your own computer:
+
 ```sh
-sudo usermod -aG docker ${USER}
+jq -n --rawfile image <(base64 -w0 image.png) \
+  '{image_data: $image, message: "Hello", algorithm: "lsb", output_format: "png"}' |
+  curl -s -H "Content-Type: application/json" -d @- http://localhost:8000/api/image/encode |
+  jq -r .image_data | base64 -d > encoded.png
 ```
+
+## Development
+
+The [Software Maintenance Guide](https://javidahmed64592.github.io/python-steganographer/smg.html) explains how to run the app without Docker, how to test changes and how to release them.
+
+To build and run the container from this repository, without needing nginx:
+
+```sh
+cp .env.example .env
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build -d
+```
+
+This publishes the app at <http://localhost:8000>, for this computer only.
 
 ## License
 

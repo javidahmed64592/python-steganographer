@@ -1,20 +1,10 @@
-// import Image from "next/image";
+import { site } from "@/lib/site";
 
 export default function NotFound() {
   return (
     <div className="flex min-h-[60vh] flex-col items-center justify-center space-y-8 text-center">
-      {/* Logo */}
       <div className="mb-8 flex items-center space-x-4">
-        {/* <Image
-          src="/logo.svg"
-          alt="Python Steganographer Logo"
-          width={64}
-          height={64}
-          priority
-        /> */}
-        <div className="text-2xl font-bold text-text-primary">
-          Python Steganographer
-        </div>
+        <div className="text-2xl font-bold text-text-primary">{site.name}</div>
       </div>
 
       {/* Error Message */}

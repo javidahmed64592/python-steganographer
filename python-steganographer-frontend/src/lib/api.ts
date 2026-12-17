@@ -184,7 +184,9 @@ export function useHealthStatus(): HealthStatus {
     const checkHealth = async () => {
       try {
         await getHealth();
-        setStatus("online");
+        if (isMounted) {
+          setStatus("online");
+        }
       } catch {
         if (isMounted) {
           setStatus("offline");

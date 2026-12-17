@@ -1,181 +1,116 @@
 Software Maintenance Guide
 ===========================
 
-This document outlines how to configure and setup a development environment to work on |project_name|.
+How to set up a development environment for |project_name|, and how to test and release changes.
 
-Backend (Python)
-----------------
+It has a Python backend, built on `python-template-server <https://github.com/javidahmed64592/python-template-server>`_, and a Next.js frontend.
+The frontend is exported as static files, which the backend serves together with its API.
 
-.. image:: https://img.shields.io/badge/Python-3.13-3776AB?style=flat-square&logo=python&logoColor=ffd343
-   :target: https://docs.python.org/3.13/
-   :alt: Python
+Requirements
+------------
 
-.. image:: https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json&style=flat-square
-   :target: https://docs.astral.sh/uv/
-   :alt: uv
+- `uv <https://docs.astral.sh/uv/>`_, which also installs the right version of Python
+- `Node.js <https://nodejs.org/>`_ 25, the version that CI uses
+- `Docker <https://docs.docker.com/get-docker/>`_ with the Compose plugin, only needed to run the container
 
-.. image:: https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json&style=flat-square
-   :target: https://docs.astral.sh/ruff/
-   :alt: Ruff
+Running
+-------
 
-.. image:: https://img.shields.io/badge/ty-Latest-2A6DB2?style=flat-square
-   :target: https://docs.astral.sh/ty/
-   :alt: Ty
-
-.. image:: https://img.shields.io/badge/Sphinx-Latest-000000?style=flat-square&logo=sphinx&logoColor=white
-   :target: https://www.sphinx-doc.org/
-   :alt: Sphinx
-
-.. image:: https://img.shields.io/badge/FastAPI-Latest-009688?style=flat-square&logo=fastapi&logoColor=white
-   :target: https://fastapi.tiangolo.com
-   :alt: FastAPI
-
-Installing Dependencies
-~~~~~~~~~~~~~~~~~~~~~~~
-
-This repository is managed using the ``uv`` Python project manager: https://docs.astral.sh/uv/
-
-Install the required dependencies:
+Create the settings and install the dependencies:
 
 .. code-block:: sh
 
-   uv sync
-
-To include extra dependencies:
-
-.. code-block:: sh
-
-   uv sync --extra dev
-   uv sync --extra docs
+   cp .env.example .env
    uv sync --all-extras
 
-Running the Backend
-~~~~~~~~~~~~~~~~~~~
+Leave ``NGINX_PROXY_URL`` empty in ``.env``. With an address there, requests that don't come through nginx are redirected to it.
 
-Start the server with:
+Start the backend, with its API at ``http://localhost:8000/api``:
 
 .. code-block:: sh
 
    uv run |repo_name|
 
-The backend will be available at ``http://localhost:8000/api`` by default.
-
-Testing, Linting, and Type Checking
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. code-block:: sh
-
-   # Validate pyproject.toml
-   uv run validate-pyproject pyproject.toml
-
-   # Lint code
-   uv run ruff check .
-
-   # Format code
-   uv run ruff format .
-
-   # Type check
-   uv run -m ty check .
-
-   # Run tests
-   uv run pytest
-
-   # Security scan
-   uv run bandit -r |package_name|/
-
-   # Audit dependencies
-   uv run pip-audit
-
-Building Documentation
-~~~~~~~~~~~~~~~~~~~~~~
-
-This project uses Sphinx for documentation. To build the documentation:
-
-.. code-block:: sh
-
-   uv run sphinx-build -M clean docs/source/ docs/build/
-   uv run sphinx-build -M html docs/source/ docs/build/
-
-The built documentation will be available at ``docs/build/html/index.html``.
-
-----
-
-Frontend (Next.js)
-------------------
-
-.. image:: https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black
-   :target: https://reactjs.org/
-   :alt: React
-
-.. image:: https://img.shields.io/badge/Node.js-25+-339933?style=flat-square&logo=node.js&logoColor=white
-   :target: https://nodejs.org/
-   :alt: Node.js
-
-.. image:: https://img.shields.io/badge/TypeScript-5-blue?style=flat-square&logo=typescript&logoColor=white
-   :target: https://www.typescriptlang.org/
-   :alt: TypeScript
-
-.. image:: https://img.shields.io/badge/Next.js-16-black?style=flat-square&logo=next.js&logoColor=white
-   :target: https://nextjs.org/
-   :alt: Next.js
-
-.. image:: https://img.shields.io/badge/Tailwind_CSS-4-38B2AC?style=flat-square&logo=tailwind-css&logoColor=white
-   :target: https://tailwindcss.com/
-   :alt: Tailwind CSS
-
-.. image:: https://img.shields.io/badge/ESLint-9-4B32C3?style=flat-square&logo=eslint&logoColor=white
-   :target: https://eslint.org/
-   :alt: ESLint
-
-.. image:: https://img.shields.io/badge/Prettier-3-F7B93E?style=flat-square&logo=prettier&logoColor=black
-   :target: https://prettier.io/
-   :alt: Prettier
-
-Ensure you run the following commands in the frontend directory:
+Then start the frontend in another terminal:
 
 .. code-block:: sh
 
    cd |repo_name|-frontend
-
-Installing Dependencies
-~~~~~~~~~~~~~~~~~~~~~~~
-
-Install the required dependencies using ``npm``:
-
-.. code-block:: sh
-
-   npm install
-
-Running the Frontend
-~~~~~~~~~~~~~~~~~~~~
-
-Ensure the backend server is running and then start the frontend development server:
-
-.. code-block:: sh
-
+   npm ci
    npm run dev
 
-The frontend will be available at ``http://localhost:3000``.
+Open ``http://localhost:3000``. Changes to the frontend appear straight away, and requests for ``/api`` are sent to the address in ``.env``.
+Restart the backend to see changes to it.
 
-Testing, Linting, and Type Checking
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Running in Docker
+~~~~~~~~~~~~~~~~~
+
+This builds the frontend and the backend as they're released, and doesn't need nginx. The site is only published on this computer, at ``http://localhost:8000``:
 
 .. code-block:: sh
 
-   # Run all quality checks
+   export COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml
+   docker compose up --build -d
+   docker compose logs -f |repo_name|
+   docker compose down
+
+Testing, Linting and Type Checking
+----------------------------------
+
+CI runs these on every pull request. For the backend:
+
+.. code-block:: sh
+
+   # Run tests with coverage
+   uv run -m pytest
+
+   # Lint, format and check types
+   uv run -m ruff check .
+   uv run -m ruff format .
+   uv run -m ty check .
+
+   # Look for security problems in the code and its dependencies
+   uv run bandit -r |package_name|/
+   uv run pip-audit
+
+   # Check the project file, and that its versions match the lock file
+   uv run validate-pyproject pyproject.toml
+   uv run uv-align --check
+
+For the frontend, from its folder:
+
+.. code-block:: sh
+
+   # Run tests with coverage
+   npm run test:coverage
+
+   # Lint, check formatting and check types
    npm run quality
+
+   # The same, but fix what can be fixed
    npm run quality:fix
 
-   # Lint code
-   npm run lint
-   npm run lint:fix
+   # Look for security problems in the dependencies
+   npm audit
 
-   # Format code
-   npm run format
-   npm run format:fix
+Updating Shared Code
+--------------------
 
-   # Type check
-   npm run type-check
+- **Backend:** configuration, middleware, rate limiting and logging are in python-template-server. Change them there, then run ``uv lock --upgrade-package python-template-server`` here.
+- **Frontend:** the theme, navigation, footer and health indicator are copies that are the same in every Next.js site. ``CLAUDE.md`` lists the files. What differs between the sites is in ``src/lib/site.ts``.
 
-   # Run tests
-   npm run test
+Building the Documentation
+--------------------------
+
+.. code-block:: sh
+
+   uv run sphinx-build -M html docs/source/ docs/build/
+
+Open ``docs/build/html/index.html``. Merging to ``main`` publishes it to GitHub Pages.
+
+Releasing
+---------
+
+1. Change the version in ``pyproject.toml`` and in the frontend's ``package.json``.
+2. Run ``uv lock``, and ``npm install`` in the frontend's folder, to change it in both lock files.
+3. Merge to ``main``. That creates a release on GitHub and publishes the Docker image.

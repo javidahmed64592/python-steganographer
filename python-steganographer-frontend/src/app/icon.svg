@@ -1,0 +1,11 @@
+<svg width="128" height="128" viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg" role="img">
+  <title>Python Steganographer logo</title>
+  <rect x="8" y="8" width="112" height="112" rx="26" fill="#0a0a0a" stroke="#333333" stroke-width="2" />
+  <rect x="32" y="36" width="64" height="56" rx="8" fill="none" stroke="#00b32d" stroke-width="7" />
+  <path d="M38 84 L56 62 L68 76 L76 68 L90 84 Z" fill="#00b32d" />
+  <g fill="#00ff41">
+    <rect x="72" y="46" width="8" height="8" />
+    <rect x="80" y="54" width="8" height="8" />
+    <rect x="64" y="54" width="8" height="8" />
+  </g>
+</svg>

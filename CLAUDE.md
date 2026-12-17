@@ -32,7 +32,7 @@ The private key travels in the image, so **anyone with the image can read the me
 - **`NGINX_PROXY_URL`:** when it's set, requests without an `X-Forwarded-Proto` header are redirected to that URL, apart from ones from `127.0.0.1`. Leave it empty for local development.
 - **Encode and decode must agree** on channel order, algorithm and the settings in `config.json`. Changing any of them makes existing images unreadable.
 - **`iv_size` has to stay at 16.** `EncryptionHandler.decrypt()` has 16 written into it, and AES needs that size anyway.
-- **LSB needs a lossless image format** such as PNG. JPEG compression destroys the hidden bits.
+- **Both algorithms need a lossless image format** such as PNG. JPEG destroys the message, even with DCT and at the highest quality. The page saves in the format of the uploaded image, so JPEG uploads lose the message.
 - **Capacity is per channel,** and the private key has to fit as well as the message. Small images can fail whatever the message length.
 
 ## Commands
@@ -62,5 +62,5 @@ docker compose down
 - Docstrings on everything, with `:param type name:` fields. Type hints everywhere.
 - Endpoints return a subclass of `BaseResponse` (`message` and `timestamp`) and are registered with `add_route(..., limited=True)`. Errors are raised as `HTTPException`.
 - Keep `src/lib/types.ts` in step with `models.py`.
-- The neon terminal theme in `src/app/globals.css` is the same file in `pi-dashboard` and `cloud-server`. Change it in all of them.
+- These frontend files are the same in `pi-dashboard`, so change both: `src/app/globals.css` (the neon terminal theme), `src/app/not-found.tsx`, `Footer`, `HealthIndicator` and `Navigation` in `src/components/`, and their tests. What differs between the sites is in `src/lib/site.ts`.
 - The version must match in `pyproject.toml`, `uv.lock` and the frontend's `package.json`. Merging a new version to `main` publishes a release and a Docker image.

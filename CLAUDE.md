@@ -47,7 +47,7 @@ uv run -m ruff format .          # Formatting
 
 # Frontend, from python-steganographer-frontend/
 npm ci                           # Install dependencies
-npm run dev                      # Start on http://localhost:3000, with /api sent to http://localhost:8000
+npm run dev                      # Start on http://localhost:3000, with /api sent to the backend in ../.env
 npm run quality                  # Type checking, linting and formatting
 npm run test:coverage            # Run tests with coverage
 
@@ -62,4 +62,5 @@ docker compose down
 - Docstrings on everything, with `:param type name:` fields. Type hints everywhere.
 - Endpoints return a subclass of `BaseResponse` (`message` and `timestamp`) and are registered with `add_route(..., limited=True)`. Errors are raised as `HTTPException`.
 - Keep `src/lib/types.ts` in step with `models.py`.
+- The neon terminal theme in `src/app/globals.css` is the same file in `pi-dashboard` and `cloud-server`. Change it in all of them.
 - The version must match in `pyproject.toml`, `uv.lock` and the frontend's `package.json`. Merging a new version to `main` publishes a release and a Docker image.

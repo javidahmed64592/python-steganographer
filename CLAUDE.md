@@ -29,7 +29,7 @@ The private key travels in the image, so **anyone with the image can read the me
 ## Rules That Are Easy to Break
 
 - **There is no login in this app.** nginx checks it through rocket-auth-server, so the container publishes no ports and joins the external `authnet` network. Anyone who can reach the port directly has full access, so never publish it beyond `127.0.0.1`.
-- **`NGINX_PROXY_URL`:** when it's set, requests without an `X-Forwarded-Proto` header are redirected to that URL, apart from ones from `127.0.0.1`. Leave it empty for local development.
+- **`NGINX_PROXY_URL`:** only makes the page show a log out button, which needs rocket-auth-server. Leave it empty for local development.
 - **Encode and decode must agree** on channel order, algorithm and the settings in `config.json`. Changing any of them makes existing images unreadable.
 - **`iv_size` has to stay at 16.** `EncryptionHandler.decrypt()` has 16 written into it, and AES needs that size anyway.
 - **Both algorithms need a lossless image format** such as PNG. JPEG destroys the message, even with DCT and at the highest quality. The page saves in the format of the uploaded image, so JPEG uploads lose the message.

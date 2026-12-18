@@ -68,7 +68,7 @@ Rename `.env.example` to `.env` and edit it to configure the server.
 | --- | --- |
 | `HOST` | Address to listen on (default: `0.0.0.0`) |
 | `PORT` | Port to listen on (default: `8000`) |
-| `NGINX_PROXY_URL` | Public address of the site, such as `https://stego.example.com`. Requests that don't come through nginx are redirected there. |
+| `NGINX_PROXY_URL` | Public address of the site, such as `https://stego.example.com`. When it's set, the page shows a log out button. |
 
 The DCT and encryption settings are in [`config.json`](configuration/config.json). Images can only be decoded with the settings they were encoded with, so changing them makes existing images unreadable.
 

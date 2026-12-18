@@ -23,7 +23,7 @@ Create the settings and install the dependencies:
    cp .env.example .env
    uv sync --all-extras
 
-Leave ``NGINX_PROXY_URL`` empty in ``.env``. With an address there, requests that don't come through nginx are redirected to it.
+Leave ``NGINX_PROXY_URL`` empty in ``.env``. With an address there, the page shows a log out button, which only works behind rocket-auth-server.
 
 Start the backend, with its API at ``http://localhost:8000/api``:
 

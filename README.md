@@ -21,8 +21,8 @@ Hides messages in images, and reads them back. The changes to the image are too 
 - [Quick Start](#quick-start)
   - [Installation](#installation)
   - [Configuration](#configuration)
-  - [Network Access](#network-access)
   - [Managing the Container](#managing-the-container)
+- [Running Behind rocket-auth-server](#running-behind-rocket-auth-server)
 - [API](#api)
 - [Development](#development)
 - [License](#license)
@@ -68,17 +68,9 @@ Rename `.env.example` to `.env` and edit it to configure the server.
 | --- | --- |
 | `HOST` | Address to listen on (default: `0.0.0.0`) |
 | `PORT` | Port to listen on (default: `8000`) |
-| `NGINX_PROXY_URL` | Public address of the site, such as `https://steganographer.example.com`. Requests that don't come through nginx are redirected there. |
+| `NGINX_PROXY_URL` | Public address of the site, such as `https://stego.example.com`. Requests that don't come through nginx are redirected there. |
 
 The DCT and encryption settings are in [`config.json`](configuration/config.json). Images can only be decoded with the settings they were encoded with, so changing them makes existing images unreadable.
-
-### Network Access
-
-There is no login in the app itself. The container publishes no ports, so it can only be reached through the [rocket-auth-server](https://github.com/javidahmed64592/rocket-auth-server) nginx proxy, which asks for a login first.
-
-Both join the `authnet` Docker network, which rocket-auth-server creates, so start that one first. Then follow [its steps for adding a site](https://github.com/javidahmed64592/rocket-auth-server#adding-a-new-protected-site). nginx reaches this app at `http://python-steganographer:<PORT>`.
-
-To try the app on your own computer without the proxy, see [Development](#development).
 
 ### Managing the Container
 
@@ -95,6 +87,18 @@ docker compose pull && docker compose up -d
 # View the logs
 docker compose logs -f python-steganographer
 ```
+
+## Running Behind rocket-auth-server
+
+[rocket-auth-server](https://github.com/javidahmed64592/rocket-auth-server) puts one login in front of every site on the home network. There is no login in the app itself, so it must only be reachable through that nginx. The container publishes no ports, and joins the `authnet` Docker network, which rocket-auth-server creates, so start that one first.
+
+Then follow its [guide to adding a protected site](https://github.com/javidahmed64592/rocket-auth-server#adding-a-new-protected-site), with:
+
+| Subdomain | Container | Port |
+| --- | --- | --- |
+| `stego` | `python-steganographer` | `PORT` in `.env`, `8000` by default |
+
+To try the app on your own computer without the proxy, see [Development](#development).
 
 ## API
 

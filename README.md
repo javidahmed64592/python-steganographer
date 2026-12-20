@@ -98,6 +98,8 @@ Then follow its [guide to adding a protected site](https://github.com/javidahmed
 | --- | --- | --- |
 | `stego` | `python-steganographer` | `PORT` in `.env`, `8000` by default |
 
+In the `server` block, add `client_max_body_size 32m;`. Without it, nginx refuses images over about 750 KB, which includes most photos from a phone. The page sends images as base64, which is a third larger than the file. It can't go in the `location` block, as the login check would still have the default limit.
+
 To try the app on your own computer without the proxy, see [Development](#development).
 
 ## API

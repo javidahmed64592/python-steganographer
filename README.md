@@ -29,25 +29,28 @@ Hides messages in images, and reads them back. The changes to the image are too 
 
 ## Features
 
-- **Encode:** hide a message in an image, and download the result
-- **Decode:** read a message from an image
+- **Encode:** hide a message in an image with a PIN, and download the result
+- **Decode:** read a message from an image, with the PIN it was encoded with
 - **Capacity:** see how much an image can hold
 - **Two algorithms:** LSB changes the last bit of each pixel, and DCT changes the frequencies in blocks of pixels
 
 ## How Private Is It?
 
-It hides messages, but **doesn't keep them secret from someone who knows to look**. Each message is encrypted with a new AES key, which is encrypted with a new RSA key, but the RSA private key is hidden in the image too. Anyone with the image and this app can read the message.
+A message can only be read with the PIN it was encoded with. The PIN is turned into a key with scrypt, and the message is encrypted with AES-GCM. Only the encrypted message is stored in the image, never the PIN or the key. A wrong PIN is refused, rather than giving a garbled message.
+
+**The message is only as safe as the PIN.** Someone with the image and this app can try PINs one after another, and a 4-digit PIN has only 10,000 to try. For a message that matters, use a long PIN, with letters as well as numbers.
 
 ## Choosing an Image and an Algorithm
 
-**Use PNG images.** The result is saved in the format of the image you upload, and a format that loses detail, such as JPEG, destroys the message. So does sending the result through an app that compresses images.
+**Use PNG images.** The result is saved in the format of the image you upload, and a format that loses detail, such as JPEG, destroys the message. Every encoded image is read back before it is returned, so the app refuses to encode instead of giving you an image that has lost its message. Sending the result through an app that compresses images destroys the message too, and the app can't check that.
 
 | | LSB | DCT |
 | --- | --- | --- |
 | Holds | One bit per pixel, in each colour channel | One bit per block of 8 × 8 pixels, in each colour channel |
-| Smallest square image | About 120 × 120 pixels | About 900 × 900 pixels |
+| Smallest square image for 20 characters | 16 × 16 pixels | 124 × 124 pixels |
+| Smallest square image for 100 characters | 22 × 22 pixels | 180 × 180 pixels |
 
-An image has to fit the keys as well as the message, which is why small images don't work even for short messages. Decode with the algorithm that the message was encoded with.
+The encryption adds 44 bytes to every message, so the capacity shown is a little smaller than what the image holds. Characters outside ASCII, such as accented letters and emoji, take two to four of the capacity's characters. Decode with the algorithm and PIN that the message was encoded with.
 
 ## Prerequisites
 
@@ -70,7 +73,7 @@ Rename `.env.example` to `.env` and edit it to configure the server.
 | `PORT` | Port to listen on (default: `8000`) |
 | `NGINX_PROXY_URL` | Public address of the site, such as `https://stego.example.com`. When it's set, the page shows a log out button. |
 
-The DCT and encryption settings are in [`config.json`](configuration/config.json). Images can only be decoded with the settings they were encoded with, so changing them makes existing images unreadable.
+The DCT settings are in [`config.json`](configuration/config.json). Images can only be decoded with the settings they were encoded with, so changing them makes existing images unreadable.
 
 ### Managing the Container
 
@@ -109,15 +112,17 @@ The page uses the API at `/api`, which other programs can use too. Images are se
 | Method | Path | Body | Returns |
 | --- | --- | --- | --- |
 | GET | `/api/health` | | That the server is running |
-| POST | `/api/image/encode` | `image_data`, `message`, `algorithm`, `output_format` | `image_data` |
-| POST | `/api/image/decode` | `image_data`, `algorithm` | `decoded_message` |
-| POST | `/api/image/capacity` | `image_data`, `algorithm` | `capacity_characters`, for one colour channel |
+| POST | `/api/image/encode` | `image_data`, `message`, `pin`, `algorithm`, `output_format` | `image_data` |
+| POST | `/api/image/decode` | `image_data`, `pin`, `algorithm` | `decoded_message` |
+| POST | `/api/image/capacity` | `image_data`, `algorithm` | `capacity_characters`: the longest message, in UTF-8 bytes |
+
+A request that can't be carried out, such as a wrong PIN, a message that is too long or an image that would lose the message, gets a `400` response whose `detail` says why.
 
 For example, to hide a message in `image.png` with the app running on your own computer:
 
 ```sh
 jq -n --rawfile image <(base64 -w0 image.png) \
-  '{image_data: $image, message: "Hello", algorithm: "lsb", output_format: "png"}' |
+  '{image_data: $image, message: "Hello", pin: "correct horse", algorithm: "lsb", output_format: "png"}' |
   curl -s -H "Content-Type: application/json" -d @- http://localhost:8000/api/image/encode |
   jq -r .image_data | base64 -d > encoded.png
 ```

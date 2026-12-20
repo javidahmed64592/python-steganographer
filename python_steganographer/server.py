@@ -34,7 +34,7 @@ class SteganographerServer(TemplateServer):
 
         :return list[BaseRouter]: List of API routers
         """
-        IMAGE_ROUTER.configure_router(image_config=self.config.image, encryption_config=self.config.encryption)
+        IMAGE_ROUTER.configure_router(image_config=self.config.image)
         return [IMAGE_ROUTER]
 
     def validate_config(self, config_data: dict[str, Any]) -> SteganographerServerConfig:

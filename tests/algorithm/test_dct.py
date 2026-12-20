@@ -1,10 +1,14 @@
 """Unit tests for the python_steganographer.algorithm.dct module."""
 
+from collections.abc import Callable
+from unittest.mock import patch
+
 import numpy as np
 import pytest
 from numpy.typing import NDArray
 
 from python_steganographer.algorithm import DCTAlgorithm
+from python_steganographer.errors import SteganographyError
 from python_steganographer.models import ImageConfig
 
 
@@ -58,59 +62,13 @@ class TestHelperFunctions:
         # Should be very close to original
         assert np.allclose(original_block, reconstructed, atol=1e-10)
 
-    def test_split_into_blocks_exact_division(self) -> None:
-        """Test splitting when image size is exactly divisible by block size."""
-        # Create 16x16 image (2x2 blocks of 8x8)
-        image = np.arange(256, dtype=np.uint8).reshape(16, 16)
-        blocks = DCTAlgorithm.split_into_blocks(image, block_size=8)
+    def test_block_origins_exact_division(self, dct_algorithm: DCTAlgorithm) -> None:
+        """Test listing blocks when the image size is exactly divisible by the block size."""
+        assert dct_algorithm.block_origins((16, 16)) == [(0, 0), (0, 8), (8, 0), (8, 8)]
 
-        # Should have 4 blocks (2x2)
-        assert len(blocks) == 4  # noqa: PLR2004
-
-        # Each block should be 8x8
-        for block in blocks:
-            assert block.shape == (8, 8)
-            assert block.dtype == np.float64
-
-    def test_split_into_blocks_non_exact_division(self) -> None:
-        """Test splitting when image size is not exactly divisible."""
-        # Create 15x15 image (should only get 1 8x8 block)
-        image = np.arange(225, dtype=np.uint8).reshape(15, 15)
-
-        blocks = DCTAlgorithm.split_into_blocks(image, block_size=8)
-
-        # Should have 1 block (only complete 8x8 fits)
-        assert len(blocks) == 1
-        assert blocks[0].shape == (8, 8)
-
-    def test_reconstruct_from_blocks_exact(self) -> None:
-        """Test reconstruction when blocks fit exactly."""
-        # Create original image
-        original = np.arange(64, dtype=np.uint8).reshape(8, 8)
-
-        # Split and reconstruct
-        blocks = DCTAlgorithm.split_into_blocks(original, block_size=8)
-        reconstructed = DCTAlgorithm.reconstruct_from_blocks(blocks, original.shape, block_size=8)
-
-        # Should be identical to original
-        np.testing.assert_array_equal(reconstructed, original)
-
-    def test_reconstruct_from_blocks_clipping(self) -> None:
-        """Test that reconstruction clips values to valid range."""
-        # Create blocks with out-of-range values
-        max_val = 255
-        delta = 55
-        blocks = [
-            np.full((8, 8), max_val + delta, dtype=np.float64),  # Above 255
-            np.full((8, 8), -delta, dtype=np.float64),  # Below 0
-        ]
-
-        reconstructed = DCTAlgorithm.reconstruct_from_blocks(blocks, (8, 16), block_size=8)
-
-        # Values should be clipped to [0, 255]
-        assert np.all(reconstructed >= 0)
-        assert np.all(reconstructed <= max_val)
-        assert reconstructed.dtype == np.uint8
+    def test_block_origins_non_exact_division(self, dct_algorithm: DCTAlgorithm) -> None:
+        """Test that only complete blocks are listed."""
+        assert dct_algorithm.block_origins((15, 23)) == [(0, 0), (0, 8)]
 
     @pytest.mark.parametrize(
         ("coeff", "expected"),
@@ -278,6 +236,73 @@ class TestAlgorithm:
         modified = dct_algorithm.embed_data(rect_image, message)
         extracted = dct_algorithm.extract_data(modified)
         assert message in extracted
+
+    @pytest.mark.parametrize(
+        "pixel_values",
+        [
+            pytest.param(lambda shape: np.zeros(shape, dtype=np.uint8), id="black"),
+            pytest.param(lambda shape: np.full(shape, 255, dtype=np.uint8), id="white"),
+            pytest.param(
+                lambda shape: np.indices(shape).sum(axis=0).astype(np.uint8) % 2 * 255,
+                id="black and white pixels",
+            ),
+            pytest.param(
+                lambda shape: np.tile(np.linspace(0, 255, shape[1]), (shape[0], 1)).astype(np.uint8), id="gradient"
+            ),
+        ],
+    )
+    def test_embed_extract_roundtrip_extreme_pixels(
+        self, dct_algorithm: DCTAlgorithm, pixel_values: Callable[[tuple[int, int]], NDArray[np.uint8]]
+    ) -> None:
+        """Test that a message at full capacity reads back from pure black and white pixels.
+
+        Clipping to 0-255 used to undo the change to the coefficient there, so the message came back wrong.
+
+        :param Callable pixel_values: Function that makes a channel of the given shape
+        """
+        channel = pixel_values((128, 128))
+        message = "".join(chr(ord("A") + i % 58) for i in range(dct_algorithm.calculate_capacity(channel.shape)))
+
+        modified = dct_algorithm.embed_data(channel, message)
+
+        assert dct_algorithm.extract_data(modified) == message
+
+    def test_embed_data_changes_only_blocks_with_bits(
+        self, dct_algorithm: DCTAlgorithm, mock_image_channel: NDArray[np.uint8]
+    ) -> None:
+        """Test that blocks after the message keep their pixel values exactly."""
+        message = "Hi"
+        num_blocks = (len(message) + 1) * 7
+
+        modified = dct_algorithm.embed_data(mock_image_channel, message)
+
+        unused = dct_algorithm.block_origins(mock_image_channel.shape)[num_blocks:]
+        assert unused
+        for row, col in unused:
+            np.testing.assert_array_equal(
+                modified[row : row + 8, col : col + 8], mock_image_channel[row : row + 8, col : col + 8]
+            )
+
+    def test_embed_bit_in_block_raises_when_bit_does_not_read_back(self, dct_algorithm: DCTAlgorithm) -> None:
+        """Test that a block that can't hold a bit raises instead of storing the wrong bit."""
+        block = np.full((8, 8), 128, dtype=np.float64)
+        with (
+            patch.object(DCTAlgorithm, "extract_bit_from_dct_coefficient", return_value=0),
+            pytest.raises(SteganographyError, match="can't hold the message with DCT"),
+        ):
+            dct_algorithm.embed_bit_in_block(block, 1)
+
+    def test_extract_data_stops_at_null_terminator(
+        self, dct_algorithm: DCTAlgorithm, mock_image_channel: NDArray[np.uint8]
+    ) -> None:
+        """Test that only the blocks holding the message and its terminator are read."""
+        message = "Hi"
+        modified = dct_algorithm.embed_data(mock_image_channel, message)
+
+        with patch.object(DCTAlgorithm, "apply_dct_2d", wraps=DCTAlgorithm.apply_dct_2d) as mock_dct:
+            assert dct_algorithm.extract_data(modified) == message
+
+        assert mock_dct.call_count == (len(message) + 1) * 7
 
     @pytest.mark.parametrize(
         ("shape", "expected_capacity"),

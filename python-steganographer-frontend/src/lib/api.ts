@@ -94,6 +94,7 @@ export const encodeImage = async (
       image_data: request.imageData,
       output_format: request.outputFormat,
       message: request.message,
+      pin: request.pin,
       algorithm: request.algorithm,
     };
 
@@ -123,6 +124,7 @@ export const decodeImage = async (
     // Convert camelCase to snake_case for backend
     const payload = {
       image_data: request.imageData,
+      pin: request.pin,
       algorithm: request.algorithm,
     };
 

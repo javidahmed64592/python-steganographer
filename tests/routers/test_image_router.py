@@ -8,6 +8,7 @@ import pytest
 from fastapi import HTTPException, Request
 from fastapi.routing import APIRoute
 
+from python_steganographer.errors import SteganographyError
 from python_steganographer.image import Image
 from python_steganographer.models import (
     PostCapacityRequest,
@@ -25,7 +26,7 @@ def mock_image_instance(mock_image_instance_lsb: Image) -> Generator[Image]:
             "python_steganographer.routers.image_router.ImageRouter._get_image_instance_from_algorithm",
             return_value=mock_image_instance_lsb,
         ),
-        patch.object(mock_image_instance_lsb, "encode"),
+        patch.object(mock_image_instance_lsb, "encode_to_bytes", return_value=b"encoded image"),
         patch.object(mock_image_instance_lsb, "decode", return_value="Decoded message"),
     ):
         yield mock_image_instance_lsb
@@ -69,10 +70,34 @@ class TestPostEncodeEndpoint:
     ) -> None:
         """Test /image/encode handles errors gracefully."""
         with (
-            patch.object(mock_image_instance, "encode", side_effect=Exception("Encoding failed")),
-            pytest.raises(HTTPException, match=r"Failed to encode image"),
+            patch.object(mock_image_instance, "encode_to_bytes", side_effect=Exception("Encoding failed")),
+            pytest.raises(HTTPException, match=r"Failed to encode image") as exc_info,
         ):
             asyncio.run(mock_image_router.post_encode(mock_request_object))
+        assert exc_info.value.status_code == 500  # noqa: PLR2004
+
+    def test_post_encode_steganography_error(
+        self, mock_image_router: ImageRouter, mock_request_object: Request, mock_image_instance: Image
+    ) -> None:
+        """Test /image/encode reports errors that the user can act on as a bad request, with their message."""
+        with (
+            patch.object(mock_image_instance, "encode_to_bytes", side_effect=SteganographyError("Use a PNG image")),
+            pytest.raises(HTTPException) as exc_info,
+        ):
+            asyncio.run(mock_image_router.post_encode(mock_request_object))
+        assert exc_info.value.status_code == 400  # noqa: PLR2004
+        assert exc_info.value.detail == "Use a PNG image"
+
+    def test_post_encode_invalid_request(
+        self, mock_image_router: ImageRouter, mock_post_encode_request: PostEncodeRequest
+    ) -> None:
+        """Test /image/encode reports a request without a PIN as a bad request."""
+        request = MagicMock(spec=Request)
+        request.json = AsyncMock(return_value=mock_post_encode_request.model_dump() | {"pin": ""})
+        with pytest.raises(HTTPException) as exc_info:
+            asyncio.run(mock_image_router.post_encode(request))
+        assert exc_info.value.status_code == 400  # noqa: PLR2004
+        assert exc_info.value.detail == "Failed to encode image: invalid request"
 
 
 class TestPostDecodeEndpoint:
@@ -98,9 +123,22 @@ class TestPostDecodeEndpoint:
         """Test /image/decode handles errors gracefully."""
         with (
             patch.object(mock_image_instance, "decode", side_effect=Exception("Decoding failed")),
-            pytest.raises(HTTPException, match=r"Failed to decode image"),
+            pytest.raises(HTTPException, match=r"Failed to decode image") as exc_info,
         ):
             asyncio.run(mock_image_router.post_decode(mock_request_object))
+        assert exc_info.value.status_code == 500  # noqa: PLR2004
+
+    def test_post_decode_wrong_pin(
+        self, mock_image_router: ImageRouter, mock_request_object: Request, mock_image_instance: Image
+    ) -> None:
+        """Test /image/decode reports a wrong PIN as a bad request."""
+        with (
+            patch.object(mock_image_instance, "decode", side_effect=SteganographyError("No message found")),
+            pytest.raises(HTTPException) as exc_info,
+        ):
+            asyncio.run(mock_image_router.post_decode(mock_request_object))
+        assert exc_info.value.status_code == 400  # noqa: PLR2004
+        assert exc_info.value.detail == "No message found"
 
 
 class TestPostCapacityEndpoint:

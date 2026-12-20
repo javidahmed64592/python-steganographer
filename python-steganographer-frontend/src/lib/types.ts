@@ -28,7 +28,7 @@ export interface DecodeResponse extends BaseResponse {
 }
 
 export interface CapacityResponse extends BaseResponse {
-  capacityCharacters: number; // Maximum number of characters that can be encoded
+  capacityCharacters: number; // Longest message, in UTF-8 bytes (one per ASCII character)
 }
 
 // Request types
@@ -36,11 +36,13 @@ export interface EncodeRequest {
   imageData: string; // Base64 encoded image
   outputFormat: string; // e.g., "png", "jpeg"
   message: string;
+  pin: string; // Needed to decode the message
   algorithm: AlgorithmType;
 }
 
 export interface DecodeRequest {
   imageData: string; // Base64 encoded image
+  pin: string;
   algorithm: AlgorithmType;
 }
 

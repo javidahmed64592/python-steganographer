@@ -1,19 +1,23 @@
 """Pytest fixtures for the application's unit tests."""
 
 import base64
-from collections.abc import Generator
+import io
+from collections.abc import Callable, Generator
+from importlib.metadata import PackageMetadata
 from unittest.mock import MagicMock, patch
 
+import imageio.v3 as iio
 import numpy as np
 import pytest
+from fastapi.testclient import TestClient
 from numpy.typing import NDArray
+from python_template_server.models import RateLimitConfigModel
 from slowapi import Limiter
 
 from python_steganographer.algorithm import DCTAlgorithm, LSBAlgorithm
 from python_steganographer.image import Image
 from python_steganographer.models import (
     AlgorithmType,
-    EncryptionConfig,
     ImageConfig,
     PostCapacityRequest,
     PostDecodeRequest,
@@ -21,9 +25,11 @@ from python_steganographer.models import (
     SteganographerServerConfig,
 )
 from python_steganographer.routers import ImageRouter
-from python_steganographer.server import IMAGE_ROUTER
+from python_steganographer.server import IMAGE_ROUTER, SteganographerServer
 
 rng = np.random.default_rng(42)
+
+MOCK_PIN = "1234"
 
 
 # Steganographer Server Configuration fixtures
@@ -34,17 +40,9 @@ def mock_image_config() -> ImageConfig:
 
 
 @pytest.fixture
-def mock_encryption_config() -> EncryptionConfig:
-    """Provide a mock EncryptionConfig instance."""
-    return EncryptionConfig(private_key_size=1024, iv_size=16, aes_key_size=32)
-
-
-@pytest.fixture
-def mock_steganographer_server_config(
-    mock_image_config: ImageConfig, mock_encryption_config: EncryptionConfig
-) -> SteganographerServerConfig:
+def mock_steganographer_server_config(mock_image_config: ImageConfig) -> SteganographerServerConfig:
     """Provide a mock SteganographerServerConfig instance."""
-    return SteganographerServerConfig(image=mock_image_config, encryption=mock_encryption_config)
+    return SteganographerServerConfig(image=mock_image_config)
 
 
 # API Request fixtures
@@ -56,6 +54,7 @@ def mock_post_encode_request(mock_big_image_bytes: bytes) -> PostEncodeRequest:
         image_data=image_data,
         output_format="png",
         message="Test message",
+        pin=MOCK_PIN,
         algorithm=AlgorithmType.LSB,
     )
 
@@ -66,6 +65,7 @@ def mock_post_decode_request(mock_big_image_bytes: bytes) -> PostDecodeRequest:
     image_data = base64.b64encode(mock_big_image_bytes).decode("utf-8")
     return PostDecodeRequest(
         image_data=image_data,
+        pin=MOCK_PIN,
         algorithm=AlgorithmType.LSB,
     )
 
@@ -155,14 +155,59 @@ def mock_limiter() -> Limiter:
 
 
 @pytest.fixture
-def mock_image_router(
-    mock_limiter: Limiter, mock_image_config: ImageConfig, mock_encryption_config: EncryptionConfig
-) -> ImageRouter:
+def mock_image_router(mock_limiter: Limiter, mock_image_config: ImageConfig) -> ImageRouter:
     """Provide an ImageRouter instance for testing."""
     IMAGE_ROUTER.configure(
         limiter=mock_limiter,
         rate_limit="10/minute",
     )
     IMAGE_ROUTER.setup_routes()
-    IMAGE_ROUTER.configure_router(image_config=mock_image_config, encryption_config=mock_encryption_config)
+    IMAGE_ROUTER.configure_router(image_config=mock_image_config)
     return IMAGE_ROUTER
+
+
+# End-to-end fixtures
+type ToImageBytes = Callable[[NDArray[np.uint8]], bytes]
+
+
+@pytest.fixture
+def to_image_bytes() -> ToImageBytes:
+    """Provide a function that saves an image array as a PNG file."""
+
+    def save(array: NDArray[np.uint8]) -> bytes:
+        buffer = io.BytesIO()
+        iio.imwrite(buffer, array, extension=".png")
+        return buffer.getvalue()
+
+    return save
+
+
+@pytest.fixture
+def mock_package_metadata() -> Generator[MagicMock]:
+    """Mock importlib.metadata.metadata to return a mock PackageMetadata."""
+    with patch("python_template_server.template_server.metadata") as mock_metadata:
+        mock_pkg_metadata = MagicMock(spec=PackageMetadata)
+        metadata_dict = {
+            "Name": "python-steganographer",
+            "Version": "0.1.0",
+            "Summary": "A FastAPI application for steganography.",
+        }
+        mock_pkg_metadata.__getitem__.side_effect = lambda key: metadata_dict[key]
+        mock_metadata.return_value = mock_pkg_metadata
+        yield mock_metadata
+
+
+@pytest.fixture
+def client(mock_package_metadata: MagicMock, mock_image_config: ImageConfig) -> Generator[TestClient]:
+    """Provide a client for a running server, with its real routes and no rate limit.
+
+    The server gets a new ImageRouter, because IMAGE_ROUTER keeps the routes that other tests add to it.
+    """
+    config = SteganographerServerConfig(image=mock_image_config, rate_limit=RateLimitConfigModel(enabled=False))
+    with (
+        patch("python_steganographer.server.SteganographerServerConfig.save_to_file"),
+        patch("python_steganographer.server.IMAGE_ROUTER", ImageRouter(prefix="/image")),
+    ):
+        server = SteganographerServer(config=config)
+    with TestClient(server.app, base_url="http://localhost:8000") as client:
+        yield client

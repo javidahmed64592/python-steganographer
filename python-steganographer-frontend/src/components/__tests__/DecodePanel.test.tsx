@@ -10,6 +10,13 @@ jest.mock("../../lib/api", () => ({
 
 const mockDecodeImage = decodeImage as jest.MockedFunction<typeof decodeImage>;
 
+const renderWithPin = () => {
+  render(<DecodePanel imageData="base64data" />);
+  fireEvent.change(screen.getByLabelText("PIN"), {
+    target: { value: "1234" },
+  });
+};
+
 describe("DecodePanel", () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -21,7 +28,7 @@ describe("DecodePanel", () => {
   });
 
   it("renders the component with algorithm selector", () => {
-    render(<DecodePanel imageData="base64data" />);
+    renderWithPin();
 
     expect(screen.getByText("Steganography Algorithm")).toBeInTheDocument();
     expect(screen.getByText("LSB")).toBeInTheDocument();
@@ -29,7 +36,7 @@ describe("DecodePanel", () => {
   });
 
   it("displays decode button", () => {
-    render(<DecodePanel imageData="base64data" />);
+    renderWithPin();
 
     expect(screen.getByText("Decode Message")).toBeInTheDocument();
   });
@@ -41,7 +48,7 @@ describe("DecodePanel", () => {
       decodedMessage: "Hidden secret message",
     });
 
-    render(<DecodePanel imageData="base64data" />);
+    renderWithPin();
 
     const decodeButton = screen.getByText("Decode Message");
     fireEvent.click(decodeButton);
@@ -49,6 +56,7 @@ describe("DecodePanel", () => {
     await waitFor(() => {
       expect(mockDecodeImage).toHaveBeenCalledWith({
         imageData: "base64data",
+        pin: "1234",
         algorithm: AlgorithmType.LSB,
       });
     });
@@ -62,7 +70,7 @@ describe("DecodePanel", () => {
       () => new Promise(() => {}) // Never resolves
     );
 
-    render(<DecodePanel imageData="base64data" />);
+    renderWithPin();
 
     const decodeButton = screen.getByText("Decode Message");
     fireEvent.click(decodeButton);
@@ -78,7 +86,7 @@ describe("DecodePanel", () => {
   it("displays error when decoding fails", async () => {
     mockDecodeImage.mockRejectedValue(new Error("Decoding failed"));
 
-    render(<DecodePanel imageData="base64data" />);
+    renderWithPin();
 
     const decodeButton = screen.getByText("Decode Message");
     fireEvent.click(decodeButton);
@@ -95,7 +103,7 @@ describe("DecodePanel", () => {
       decodedMessage: "",
     });
 
-    render(<DecodePanel imageData="base64data" />);
+    renderWithPin();
 
     const decodeButton = screen.getByText("Decode Message");
     fireEvent.click(decodeButton);
@@ -112,7 +120,7 @@ describe("DecodePanel", () => {
       decodedMessage: "Hidden secret message",
     });
 
-    render(<DecodePanel imageData="base64data" />);
+    renderWithPin();
 
     const decodeButton = screen.getByText("Decode Message");
     fireEvent.click(decodeButton);
@@ -130,7 +138,7 @@ describe("DecodePanel", () => {
   });
 
   it("shows copy button only after successful decode", async () => {
-    render(<DecodePanel imageData="base64data" />);
+    renderWithPin();
 
     expect(screen.queryByText("Copy to Clipboard")).not.toBeInTheDocument();
 
@@ -155,7 +163,7 @@ describe("DecodePanel", () => {
       decodedMessage: "Test",
     });
 
-    render(<DecodePanel imageData="base64data" />);
+    renderWithPin();
 
     const dctButton = screen.getByText("DCT").closest("button");
     if (dctButton) {
@@ -168,6 +176,7 @@ describe("DecodePanel", () => {
     await waitFor(() => {
       expect(mockDecodeImage).toHaveBeenCalledWith({
         imageData: "base64data",
+        pin: "1234",
         algorithm: AlgorithmType.DCT,
       });
     });
@@ -176,7 +185,7 @@ describe("DecodePanel", () => {
   it("has proper styling for error messages", async () => {
     mockDecodeImage.mockRejectedValue(new Error("Test error"));
 
-    render(<DecodePanel imageData="base64data" />);
+    renderWithPin();
 
     const decodeButton = screen.getByText("Decode Message");
     fireEvent.click(decodeButton);
@@ -198,7 +207,7 @@ describe("DecodePanel", () => {
       decodedMessage: "Secret",
     });
 
-    render(<DecodePanel imageData="base64data" />);
+    renderWithPin();
 
     const decodeButton = screen.getByText("Decode Message");
     fireEvent.click(decodeButton);
@@ -216,7 +225,7 @@ describe("DecodePanel", () => {
       decodedMessage: "First message",
     });
 
-    render(<DecodePanel imageData="base64data" />);
+    renderWithPin();
 
     const decodeButton = screen.getByText("Decode Message");
     fireEvent.click(decodeButton);
@@ -236,5 +245,12 @@ describe("DecodePanel", () => {
       expect(screen.getByText("Second message")).toBeInTheDocument();
       expect(screen.queryByText("First message")).not.toBeInTheDocument();
     });
+  });
+
+  it("disables decode button without a PIN", () => {
+    render(<DecodePanel imageData="base64data" />);
+
+    expect(screen.getByText("Decode Message")).toBeDisabled();
+    expect(screen.getByLabelText("PIN")).toHaveAttribute("type", "password");
   });
 });

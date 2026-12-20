@@ -6,6 +6,19 @@ import AlgorithmSelector from "@/components/AlgorithmSelector";
 import { encodeImage, getImageCapacity } from "@/lib/api";
 import { AlgorithmType } from "@/lib/types";
 
+// The server counts a message's length in UTF-8 bytes, so a character outside ASCII counts as more than one
+export const utf8Length = (text: string): number => {
+  let length = 0;
+  for (const char of text) {
+    const codePoint = char.codePointAt(0) ?? 0;
+    if (codePoint < 0x80) length += 1;
+    else if (codePoint < 0x800) length += 2;
+    else if (codePoint < 0x10000) length += 3;
+    else length += 4;
+  }
+  return length;
+};
+
 interface EncodePanelProps {
   imageData: string;
   imageFormat: string;
@@ -19,6 +32,7 @@ export default function EncodePanel({
 }: EncodePanelProps) {
   const [algorithm, setAlgorithm] = useState<AlgorithmType>(AlgorithmType.LSB);
   const [message, setMessage] = useState("");
+  const [pin, setPin] = useState("");
   const [capacity, setCapacity] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,7 +66,12 @@ export default function EncodePanel({
       return;
     }
 
-    if (capacity !== null && message.length > capacity) {
+    if (!pin) {
+      setError("Please enter a PIN");
+      return;
+    }
+
+    if (capacity !== null && utf8Length(message) > capacity) {
       setError(`Message is too long! Maximum ${capacity} characters allowed.`);
       return;
     }
@@ -65,6 +84,7 @@ export default function EncodePanel({
         imageData,
         outputFormat: imageFormat,
         message,
+        pin,
         algorithm,
       });
 
@@ -78,7 +98,7 @@ export default function EncodePanel({
     }
   };
 
-  const characterCount = message.length;
+  const characterCount = utf8Length(message);
   const isOverCapacity = capacity !== null && characterCount > capacity;
 
   return (
@@ -130,6 +150,25 @@ export default function EncodePanel({
         </div>
       </div>
 
+      {/* PIN Input */}
+      <div className="space-y-2">
+        <label
+          htmlFor="encode-pin"
+          className="text-sm font-medium text-text-secondary"
+        >
+          PIN
+        </label>
+        <input
+          id="encode-pin"
+          type="password"
+          autoComplete="new-password"
+          value={pin}
+          onChange={e => setPin(e.target.value)}
+          placeholder="Needed to decode the message"
+          className="w-full rounded border border-terminal-border bg-terminal-bg p-3 font-mono text-sm text-text-secondary focus:outline-none focus:ring-2 focus:ring-neon-green"
+        />
+      </div>
+
       {/* Error Message */}
       {error && (
         <div className="rounded border border-neon-red bg-neon-red/10 p-3 text-sm text-neon-red">
@@ -140,7 +179,7 @@ export default function EncodePanel({
       {/* Encode Button */}
       <button
         onClick={handleEncode}
-        disabled={loading || !message.trim() || isOverCapacity}
+        disabled={loading || !message.trim() || !pin || isOverCapacity}
         className="w-full rounded bg-neon-green px-6 py-3 font-semibold text-background transition-all hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
       >
         {loading ? "Encoding..." : "Encode Message"}

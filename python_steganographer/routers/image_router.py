@@ -4,13 +4,14 @@ import base64
 import logging
 
 from fastapi import HTTPException, Request
+from pydantic import ValidationError
 from python_template_server.models import ResponseCode
 from python_template_server.routers import BaseRouter
 
+from python_steganographer.errors import SteganographyError
 from python_steganographer.image import Image
 from python_steganographer.models import (
     AlgorithmType,
-    EncryptionConfig,
     ImageConfig,
     PostCapacityRequest,
     PostCapacityResponse,
@@ -26,10 +27,12 @@ logger = logging.getLogger(__name__)
 class ImageRouter(BaseRouter):
     """Router for image encoding and decoding endpoints."""
 
-    def configure_router(self, image_config: ImageConfig, encryption_config: EncryptionConfig) -> None:
-        """Configure the router with necessary dependencies."""
+    def configure_router(self, image_config: ImageConfig) -> None:
+        """Configure the router with necessary dependencies.
+
+        :param ImageConfig image_config: DCT settings
+        """
         self.image_config = image_config
-        self.encryption_config = encryption_config
 
     def setup_routes(self) -> None:
         """Set up the API routes for image operations."""
@@ -71,6 +74,26 @@ class ImageRouter(BaseRouter):
                     quantization_factor=self.image_config.dct_quantization_factor,
                 )
 
+    @staticmethod
+    def _http_exception(error: Exception, error_msg: str) -> HTTPException:
+        """Turn an error into the HTTP error that the user sees.
+
+        Errors that the user can act on are reported with their message as a bad request.
+        Anything else is logged and reported as a server error.
+
+        :param Exception error: The error that was raised
+        :param str error_msg: What failed, for server errors
+        :return HTTPException: The error to raise
+        """
+        if isinstance(error, SteganographyError):
+            logger.warning("%s: %s", error_msg, error)
+            return HTTPException(status_code=ResponseCode.BAD_REQUEST, detail=str(error))
+        if isinstance(error, ValidationError):
+            logger.warning("%s: invalid request", error_msg)
+            return HTTPException(status_code=ResponseCode.BAD_REQUEST, detail=f"{error_msg}: invalid request")
+        logger.error(error_msg, exc_info=error)
+        return HTTPException(status_code=ResponseCode.INTERNAL_SERVER_ERROR, detail=error_msg)
+
     async def post_encode(self, request: Request) -> PostEncodeResponse:
         """Handle image encode requests - encode a message into an image.
 
@@ -84,14 +107,9 @@ class ImageRouter(BaseRouter):
             image = self._get_image_instance_from_algorithm(algorithm=encode_request.algorithm)
             image.load_image(image_bytes=image_bytes)
 
-            image.encode(
-                msg=encode_request.message,
-                private_key_size=self.encryption_config.private_key_size,
-                iv_size=self.encryption_config.iv_size,
-                aes_key_size=self.encryption_config.aes_key_size,
+            encoded_image_bytes = image.encode_to_bytes(
+                msg=encode_request.message, pin=encode_request.pin, format_str=encode_request.output_format
             )
-
-            encoded_image_bytes = image.save_image_to_bytes(format_str=encode_request.output_format)
             encoded_image_b64 = base64.b64encode(encoded_image_bytes).decode("utf-8")
 
             return PostEncodeResponse(
@@ -99,9 +117,7 @@ class ImageRouter(BaseRouter):
                 image_data=encoded_image_b64,
             )
         except Exception as e:
-            error_msg = "Failed to encode image"
-            logger.exception(error_msg)
-            raise HTTPException(status_code=ResponseCode.INTERNAL_SERVER_ERROR, detail=error_msg) from e
+            raise self._http_exception(e, "Failed to encode image") from e
 
     async def post_decode(self, request: Request) -> PostDecodeResponse:
         """Handle image decode requests - extract a message from an image.
@@ -116,16 +132,14 @@ class ImageRouter(BaseRouter):
             image = self._get_image_instance_from_algorithm(algorithm=decode_request.algorithm)
             image.load_image(image_bytes=image_bytes)
 
-            decoded_message = image.decode(iv_size=self.encryption_config.iv_size)
+            decoded_message = image.decode(pin=decode_request.pin)
 
             return PostDecodeResponse(
                 message="Image decoded successfully",
                 decoded_message=decoded_message,
             )
         except Exception as e:
-            error_msg = "Failed to decode image"
-            logger.exception(error_msg)
-            raise HTTPException(status_code=ResponseCode.INTERNAL_SERVER_ERROR, detail=error_msg) from e
+            raise self._http_exception(e, "Failed to decode image") from e
 
     async def post_capacity(self, request: Request) -> PostCapacityResponse:
         """Handle capacity check requests - calculate steganography capacity of an image.
@@ -147,6 +161,4 @@ class ImageRouter(BaseRouter):
                 capacity_characters=capacity_characters,
             )
         except Exception as e:
-            error_msg = "Failed to calculate capacity"
-            logger.exception(error_msg)
-            raise HTTPException(status_code=ResponseCode.INTERNAL_SERVER_ERROR, detail=error_msg) from e
+            raise self._http_exception(e, "Failed to calculate capacity") from e

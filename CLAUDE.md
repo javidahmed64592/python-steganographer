@@ -9,38 +9,36 @@ The server extends `TemplateServer` from [python-template-server](https://github
 
 - `python_steganographer/image.py` - `Image`: loads an image and encodes or decodes a message across its colour channels
 - `python_steganographer/algorithm/` - `AlgorithmBase`, with `LSBAlgorithm` (pixel bits) and `DCTAlgorithm` (frequency blocks)
-- `python_steganographer/encryption.py` - `EncryptionHandler`: AES for the message, RSA for the AES key
+- `python_steganographer/encryption.py` - Encrypts a message with a PIN: scrypt for the key, AES-GCM for the message
+- `python_steganographer/errors.py` - `SteganographyError`, for failures the user can act on, which the router returns as `400` with their message
 - `python_steganographer/routers/image_router.py` - `/api/image/encode`, `/decode` and `/capacity`
 - `python-steganographer-frontend/src/app/home/` - The only page, with encode and decode panels
-- `configuration/config.json` - DCT and encryption settings, alongside the template's settings
+- `configuration/config.json` - DCT settings, alongside the template's settings
 
 ## How a Message Is Stored
 
-Each encode creates a new RSA key pair, AES key and initialization vector.
+Each encode makes a new random salt and nonce. The key is derived from the PIN with scrypt and the salt, and the message is encrypted with AES-GCM. The payload is the salt (16 bytes), the nonce (12) and the ciphertext with its tag (16), 44 bytes more than the message. Its base64 text is split into three parts, in the red, green and blue channels, each ending with a null character.
 
-| Channel | Contents |
-| --- | --- |
-| Red | Initialization vector and encrypted message |
-| Green | AES key, encrypted with the RSA public key |
-| Blue | RSA private key, without its PEM header and footer |
+Nothing but the payload is in the image, so a message can't be read without its PIN. GCM is authenticated, so a wrong PIN raises an error instead of giving garbage. Anyone with the image can still try PINs, so a short PIN is only as strong as its number of possibilities: say so rather than calling it secure.
 
-The private key travels in the image, so **anyone with the image can read the message**. This hides messages, but doesn't keep them secret from someone who knows to look. Don't describe it as secure encryption.
+`Image.encode_to_bytes` saves the encoded image, loads it again and decodes it, and refuses to return an image that doesn't give the message back. Keep that check: it is what stops a JPEG, or pixels that an algorithm can't change enough, from losing a message without anyone noticing.
 
 ## Rules That Are Easy to Break
 
 - **There is no login in this app.** nginx checks it through rocket-auth-server, so the container publishes no ports and joins the external `authnet` network. Anyone who can reach the port directly has full access, so never publish it beyond `127.0.0.1`.
 - **`NGINX_PROXY_URL`:** only makes the page show a log out button, which needs rocket-auth-server. Leave it empty for local development.
-- **Encode and decode must agree** on channel order, algorithm and the settings in `config.json`. Changing any of them makes existing images unreadable.
-- **`iv_size` has to stay at 16.** `EncryptionHandler.decrypt()` has 16 written into it, and AES needs that size anyway.
-- **Both algorithms need a lossless image format** such as PNG. JPEG destroys the message, even with DCT and at the highest quality. The page saves in the format of the uploaded image, so JPEG uploads lose the message.
-- **Capacity is per channel,** and the private key has to fit as well as the message. Small images can fail whatever the message length.
+- **Encode and decode must agree** on how the payload is split across the channels, the algorithm, the settings in `config.json`, and the constants in `encryption.py`. Changing any of them makes existing images unreadable. Images encoded before PINs, with RSA, can't be read any more.
+- **Both algorithms need a lossless image format** such as PNG. JPEG destroys the message, even with DCT and at the highest quality. The page saves in the format of the uploaded image, so encoding a JPEG upload is refused by the read-back check.
+- **DCT checks each bit as it embeds it.** Rounding and clipping to 0-255 can undo a change to the coefficient, so `DCTAlgorithm.embed_bit_in_block` reads the bit back, and pulls the block's pixels in from pure black and white if it has to.
+- **Capacity is the longest message, in UTF-8 bytes,** after the encryption's overhead and base64, across the three channels. The page counts a message the same way.
+- **`IMAGE_ROUTER` is shared by every test,** and keeps the routes that each test adds. The `client` fixture gives its server a new `ImageRouter` for that reason.
 
 ## Commands
 
 ```sh
 uv sync --all-extras             # Install dependencies
 uv run python-steganographer     # Start the server on http://localhost:8000
-uv run -m pytest                 # Run tests with coverage (minimum 80%)
+uv run -m pytest                 # Run tests with coverage (minimum 80%), including tests/test_end_to_end.py, which uses the real API
 uv run -m ty check .             # Type checking
 uv run -m ruff check .           # Linting
 uv run -m ruff format .          # Formatting

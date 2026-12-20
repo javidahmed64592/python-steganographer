@@ -97,6 +97,7 @@ describe("API Tests", () => {
       imageData: "base64encodedimage",
       outputFormat: "png",
       message: "Secret message",
+      pin: "1234",
       algorithm: AlgorithmType.LSB,
     };
 
@@ -160,6 +161,7 @@ describe("API Tests", () => {
   describe("decodeImage", () => {
     const mockRequest: DecodeRequest = {
       imageData: "base64encodedimage",
+      pin: "1234",
       algorithm: AlgorithmType.LSB,
     };
 

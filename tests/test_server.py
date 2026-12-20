@@ -1,7 +1,6 @@
 """Unit tests for the python_steganographer.server module."""
 
 from collections.abc import Generator
-from importlib.metadata import PackageMetadata
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -11,24 +10,11 @@ from python_steganographer.routers import ImageRouter
 from python_steganographer.server import SteganographerServer
 
 
-@pytest.fixture(autouse=True)
-def mock_package_metadata() -> Generator[MagicMock]:
-    """Mock importlib.metadata.metadata to return a mock PackageMetadata."""
-    with patch("python_template_server.template_server.metadata") as mock_metadata:
-        mock_pkg_metadata = MagicMock(spec=PackageMetadata)
-        metadata_dict = {
-            "Name": "python-steganographer",
-            "Version": "0.1.0",
-            "Summary": "A FastAPI application for steganography.",
-        }
-        mock_pkg_metadata.__getitem__.side_effect = lambda key: metadata_dict[key]
-        mock_metadata.return_value = mock_pkg_metadata
-        yield mock_metadata
-
-
 @pytest.fixture
 def mock_server(
-    mock_steganographer_server_config: SteganographerServerConfig, mock_image_router: ImageRouter
+    mock_package_metadata: MagicMock,
+    mock_steganographer_server_config: SteganographerServerConfig,
+    mock_image_router: ImageRouter,
 ) -> Generator[SteganographerServer]:
     """Provide a SteganographerServer instance for testing."""
     with (

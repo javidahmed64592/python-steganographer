@@ -1,98 +1,60 @@
 """Unit tests for the python_steganographer.encryption module."""
 
-import os
-from collections.abc import Generator
-from unittest.mock import MagicMock, patch
-
 import pytest
-from cryptography.hazmat.backends import default_backend
-from cryptography.hazmat.primitives.asymmetric import rsa
 
-from python_steganographer.encryption import EncryptionHandler
-from python_steganographer.models import EncryptionConfig
+from python_steganographer import encryption
+from python_steganographer.errors import SteganographyError
 
-MOCK_MSG = b"Test message for encryption"
-mock_private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048, backend=default_backend())
-mock_iv = os.urandom(16)
-mock_aes = os.urandom(32)
+MOCK_MSG = "Test message for encryption"
+MOCK_PIN = "1234"
 
 
-@pytest.fixture
-def mock_generate_private_key() -> Generator[MagicMock]:
-    """Fixture to mock the generation of RSA private keys."""
-    with patch("cryptography.hazmat.primitives.asymmetric.rsa.generate_private_key") as mock:
-        mock.return_value = mock_private_key
-        yield mock
+class TestEncryption:
+    """Unit tests for encrypting and decrypting with a PIN."""
 
+    @pytest.mark.parametrize("msg", ["A", MOCK_MSG, "Ünïcödé and emoji 🙂", "x" * 1000])
+    def test_encrypt_and_decrypt(self, msg: str) -> None:
+        """Test that a message decrypts with the PIN it was encrypted with.
 
-@pytest.fixture
-def mock_os_urandom() -> Generator[MagicMock]:
-    """Fixture to mock os.urandom calls for generating IV and AES key."""
-    with patch("os.urandom") as mock:
-        mock.side_effect = [mock_iv, mock_aes]
-        yield mock
+        :param str msg: The message to encrypt
+        """
+        assert encryption.decrypt(encryption.encrypt(msg, MOCK_PIN), MOCK_PIN) == msg
 
+    def test_payload_size(self) -> None:
+        """Test that the payload is the message plus a fixed overhead, with no key in it."""
+        payload = encryption.encrypt(MOCK_MSG, MOCK_PIN)
+        assert len(payload) == len(MOCK_MSG.encode("utf-8")) + encryption.PAYLOAD_OVERHEAD
 
-@pytest.fixture
-def mock_encryption_handler(
-    mock_os_urandom: MagicMock,
-    mock_generate_private_key: MagicMock,
-    mock_encryption_config: EncryptionConfig,
-) -> EncryptionHandler:
-    """Fixture to provide an EncryptionHandler instance with mocked keys."""
-    return EncryptionHandler(
-        private_key_size=mock_encryption_config.private_key_size,
-        iv_size=mock_encryption_config.iv_size,
-        aes_key_size=mock_encryption_config.aes_key_size,
-    )
+    def test_encrypt_uses_new_salt_and_nonce(self) -> None:
+        """Test that encrypting the same message twice gives different payloads."""
+        first = encryption.encrypt(MOCK_MSG, MOCK_PIN)
+        second = encryption.encrypt(MOCK_MSG, MOCK_PIN)
+        assert first[: encryption.SALT_SIZE] != second[: encryption.SALT_SIZE]
+        assert first != second
 
+    def test_decrypt_wrong_pin(self) -> None:
+        """Test that a wrong PIN is refused instead of giving a garbled message."""
+        payload = encryption.encrypt(MOCK_MSG, MOCK_PIN)
+        with pytest.raises(SteganographyError, match="No message found with this PIN"):
+            encryption.decrypt(payload, "4321")
 
-class TestEncryptionHandler:
-    """Unit tests for the encryption methods."""
+    def test_decrypt_damaged_payload(self) -> None:
+        """Test that a payload with a changed byte is refused."""
+        payload = bytearray(encryption.encrypt(MOCK_MSG, MOCK_PIN))
+        payload[-1] ^= 1
+        with pytest.raises(SteganographyError, match="No message found with this PIN"):
+            encryption.decrypt(bytes(payload), MOCK_PIN)
 
-    def test_initialization(self, mock_encryption_handler: EncryptionHandler) -> None:
-        """Test initialization of EncryptionHandler with and without provided keys."""
-        assert mock_encryption_handler.private_key == mock_private_key
-        assert mock_encryption_handler.public_key == mock_private_key.public_key()
-        assert mock_encryption_handler.iv == mock_iv
-        assert mock_encryption_handler.aes_key == mock_aes
+    def test_decrypt_payload_too_short(self) -> None:
+        """Test that a payload too short to hold a message is refused."""
+        with pytest.raises(SteganographyError, match="No message found with this PIN"):
+            encryption.decrypt(b"short", MOCK_PIN)
 
-    def test_initialization_missing_parameters(self) -> None:
-        """Test that initialization raises ValueError when parameters are missing."""
-        with pytest.raises(ValueError, match=r"Either provide the keys or their sizes to generate new keys."):
-            EncryptionHandler()
-
-    def test_private_key_to_str_and_str_to_private_key(self, mock_encryption_handler: EncryptionHandler) -> None:
-        """Test conversion between RSAPrivateKey and its string representation."""
-        private_key_str = EncryptionHandler.private_key_to_str(mock_encryption_handler.private_key)
-        restored_private_key = EncryptionHandler.str_to_private_key(private_key_str)
-        assert mock_encryption_handler.private_key.private_numbers() == restored_private_key.private_numbers()
-
-    def test_strip_and_add_pem_headers(self, mock_encryption_handler: EncryptionHandler) -> None:
-        """Test stripping and adding PEM headers to a key string."""
-        private_key_str = EncryptionHandler.private_key_to_str(mock_encryption_handler.private_key)
-        stripped_key = EncryptionHandler.strip_pem_headers(private_key_str)
-        restored_key = EncryptionHandler.add_pem_headers(stripped_key)
-        assert private_key_str == restored_key
-
-    def test_encrypt_and_decrypt_with_aes(self, mock_encryption_handler: EncryptionHandler) -> None:
-        """Test AES encryption and decryption."""
-        encrypted_msg = EncryptionHandler.encrypt_with_aes(
-            mock_encryption_handler.aes_key, mock_encryption_handler.iv, MOCK_MSG
-        )
-        decrypted_msg = EncryptionHandler.decrypt_with_aes(
-            mock_encryption_handler.aes_key, mock_encryption_handler.iv, encrypted_msg
-        )
-        assert MOCK_MSG == decrypted_msg.encode("utf-8")
-
-    def test_encrypt_and_decrypt_with_rsa(self, mock_encryption_handler: EncryptionHandler) -> None:
-        """Test RSA encryption and decryption."""
-        encrypted_msg = EncryptionHandler.encrypt_with_rsa(mock_encryption_handler.public_key, MOCK_MSG)
-        decrypted_msg = EncryptionHandler.decrypt_with_rsa(mock_encryption_handler.private_key, encrypted_msg)
-        assert MOCK_MSG == decrypted_msg
-
-    def test_encrypt_and_decrypt(self, mock_encryption_handler: EncryptionHandler) -> None:
-        """Test combined encryption and decryption using AES and RSA."""
-        encrypted_data, _ = mock_encryption_handler.encrypt(MOCK_MSG.decode("utf-8"))
-        decrypted_msg = mock_encryption_handler.decrypt(encrypted_data)
-        assert MOCK_MSG == decrypted_msg.encode("utf-8")
+    def test_derive_key(self) -> None:
+        """Test that the key depends on both the PIN and the salt."""
+        salt = b"s" * encryption.SALT_SIZE
+        key = encryption.derive_key(MOCK_PIN, salt)
+        assert len(key) == encryption.KEY_SIZE
+        assert key == encryption.derive_key(MOCK_PIN, salt)
+        assert key != encryption.derive_key("4321", salt)
+        assert key != encryption.derive_key(MOCK_PIN, b"t" * encryption.SALT_SIZE)

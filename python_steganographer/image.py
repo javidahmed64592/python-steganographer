@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import io
+import math
 
 import imageio.v3 as iio
 import numpy as np
 import skimage
 from numpy.typing import NDArray
 
+from python_steganographer import encryption
 from python_steganographer.algorithm import AlgorithmBase, DCTAlgorithm, LSBAlgorithm
-from python_steganographer.encryption import EncryptionHandler
+from python_steganographer.errors import SteganographyError
 from python_steganographer.helpers import bytes_to_str, str_to_bytes
+
+NUM_CHANNELS = 3
 
 
 class Image:
@@ -49,8 +53,13 @@ class Image:
         """Load image from bytes into array.
 
         :param bytes image_bytes: Image data as bytes
+        :raises SteganographyError: If the image doesn't have red, green and blue channels
         """
-        self.array = skimage.io.imread(io.BytesIO(image_bytes))
+        array = skimage.io.imread(io.BytesIO(image_bytes))
+        if array.ndim != 3 or array.shape[2] < NUM_CHANNELS:  # noqa: PLR2004
+            msg = "Use a colour image: the message is hidden in the red, green and blue channels"
+            raise SteganographyError(msg)
+        self.array = array
 
     def save_image_to_bytes(self, format_str: str) -> bytes:
         """Save image array to bytes.
@@ -83,53 +92,84 @@ class Image:
         channel_data = self.array[:, :, channel]
         return self.algorithm.extract_data(channel_data)
 
-    def encode(self, msg: str, private_key_size: int, iv_size: int, aes_key_size: int) -> None:
-        """Add encrypted message into image array.
+    def encode(self, msg: str, pin: str) -> None:
+        """Encrypt a message with a PIN and hide it in the image array.
 
-        :param str msg: Message to insert into the image
+        The encrypted message is split across the red, green and blue channels.
+
+        :param str msg: Message to hide in the image
+        :param str pin: PIN to encrypt the message with
+        :raises SteganographyError: If the message doesn't fit in the image
         """
-        encryption_handler = EncryptionHandler(
-            private_key_size=private_key_size, iv_size=iv_size, aes_key_size=aes_key_size
-        )
-        encrypted_data, encrypted_aes_key = encryption_handler.encrypt(msg)
+        payload = bytes_to_str(encryption.encrypt(msg, pin))
+        part_size = math.ceil(len(payload) / NUM_CHANNELS)
+        if part_size > self.get_channel_capacity():
+            error = f"The message is too long for this image, which can hold {self.get_capacity()} characters"
+            raise SteganographyError(error)
 
-        encrypted_data_str = bytes_to_str(encrypted_data)
-        encrypted_aes_key_str = bytes_to_str(encrypted_aes_key)
-        private_key_str = EncryptionHandler.strip_pem_headers(
-            EncryptionHandler.private_key_to_str(encryption_handler.private_key)
-        )
+        for channel in range(NUM_CHANNELS):
+            self.encode_channel(channel, payload[channel * part_size : (channel + 1) * part_size])
 
-        self.encode_channel(0, encrypted_data_str)
-        self.encode_channel(1, encrypted_aes_key_str)
-        self.encode_channel(2, private_key_str)
+    def decode(self, pin: str) -> str:
+        """Read a message from the image array and decrypt it with a PIN.
 
-    def decode(self, iv_size: int) -> str:
-        """Extract encrypted message from image array.
-
-        :param int iv_size: Size of the AES initialization vector in bytes
-        :return str: Extracted message after decryption
+        :param str pin: PIN that the message was encrypted with
+        :return str: The message
+        :raises SteganographyError: If there is no message, or the PIN or algorithm is wrong
         """
-        encrypted_data_str = self.decode_channel(0)
-        encrypted_aes_key_str = self.decode_channel(1)
-        private_key_str = EncryptionHandler.add_pem_headers(self.decode_channel(2))
+        payload = "".join(self.decode_channel(channel) for channel in range(NUM_CHANNELS))
+        try:
+            payload_bytes = str_to_bytes(payload)
+        except ValueError as e:
+            error = "No message found with this PIN and algorithm"
+            raise SteganographyError(error) from e
+        return encryption.decrypt(payload_bytes, pin)
 
-        private_key = EncryptionHandler.str_to_private_key(private_key_str)
-        encrypted_aes_key_bytes = str_to_bytes(encrypted_aes_key_str)
-        encrypted_data_bytes = str_to_bytes(encrypted_data_str)
+    def encode_to_bytes(self, msg: str, pin: str, format_str: str) -> bytes:
+        """Hide a message in the image, save it, and check that the saved image gives the message back.
 
-        encryption_handler = EncryptionHandler.from_encrypted(
-            private_key=private_key,
-            encrypted_aes_key=encrypted_aes_key_bytes,
-            iv_size=iv_size,
-            msg=encrypted_data_bytes,
-        )
+        Checking the saved image catches every way that the message can be lost, such as a format
+        that loses detail (JPEG), or pixels that can't hold the changes that an algorithm makes.
 
-        return encryption_handler.decrypt(encrypted_data_bytes)
+        :param str msg: Message to hide in the image
+        :param str pin: PIN to encrypt the message with
+        :param str format_str: Image format to save in, such as "png"
+        :return bytes: The saved image
+        :raises SteganographyError: If the message doesn't fit, or can't be read back from the saved image
+        """
+        self.encode(msg, pin)
+        image_bytes = self.save_image_to_bytes(format_str)
+
+        saved_image = Image(algorithm=self.algorithm)
+        saved_image.load_image(image_bytes)
+        try:
+            readable = saved_image.decode(pin) == msg
+        except SteganographyError:
+            readable = False
+
+        if not readable:
+            error = (
+                f"The message couldn't be read back from the encoded {format_str.lstrip('.').upper()} image, "
+                "so it wasn't encoded. Use a PNG image, or try the other algorithm."
+            )
+            raise SteganographyError(error)
+
+        return image_bytes
+
+    def get_channel_capacity(self) -> int:
+        """Calculate how many characters of encrypted message one colour channel can hold.
+
+        :return int: Capacity of one channel, in characters
+        """
+        return self.algorithm.calculate_capacity(self.array[:, :, 0].shape)
 
     def get_capacity(self) -> int:
-        """Calculate the steganography capacity of the image array.
+        """Calculate the longest message that the image can hold.
 
-        :return int: Capacity in characters for hiding data in a single channel
+        Allows for the encryption's overhead and the base64 encoding of the encrypted message.
+
+        :return int: Longest message, in UTF-8 bytes (one per character for ASCII)
         """
-        channel_shape = self.array[:, :, 0].shape
-        return self.algorithm.calculate_capacity(channel_shape)
+        # The encrypted message is base64: 4 characters for each 3 bytes, split across the channels
+        payload_bytes = NUM_CHANNELS * ((NUM_CHANNELS * self.get_channel_capacity()) // 4)
+        return max(0, payload_bytes - encryption.PAYLOAD_OVERHEAD)

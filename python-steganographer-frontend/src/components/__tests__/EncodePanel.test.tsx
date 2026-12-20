@@ -1,6 +1,6 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 
-import EncodePanel from "@/components/EncodePanel";
+import EncodePanel, { utf8Length } from "@/components/EncodePanel";
 import { encodeImage, getImageCapacity } from "@/lib/api";
 import { AlgorithmType } from "@/lib/types";
 
@@ -156,6 +156,9 @@ describe("EncodePanel", () => {
       "Enter your secret message here..."
     );
     fireEvent.change(textarea, { target: { value: "Secret message" } });
+    fireEvent.change(screen.getByLabelText("PIN"), {
+      target: { value: "1234" },
+    });
 
     const encodeButton = screen.getByText("Encode Message");
     fireEvent.click(encodeButton);
@@ -165,6 +168,7 @@ describe("EncodePanel", () => {
         imageData: "base64data",
         outputFormat: "png",
         message: "Secret message",
+        pin: "1234",
         algorithm: AlgorithmType.LSB,
       });
     });
@@ -191,6 +195,9 @@ describe("EncodePanel", () => {
       "Enter your secret message here..."
     );
     fireEvent.change(textarea, { target: { value: "Test" } });
+    fireEvent.change(screen.getByLabelText("PIN"), {
+      target: { value: "1234" },
+    });
 
     const encodeButton = screen.getByText("Encode Message");
     fireEvent.click(encodeButton);
@@ -241,6 +248,9 @@ describe("EncodePanel", () => {
       "Enter your secret message here..."
     );
     fireEvent.change(textarea, { target: { value: "Test" } });
+    fireEvent.change(screen.getByLabelText("PIN"), {
+      target: { value: "1234" },
+    });
 
     const encodeButton = screen.getByText("Encode Message");
     fireEvent.click(encodeButton);
@@ -280,5 +290,77 @@ describe("EncodePanel", () => {
         algorithm: AlgorithmType.DCT,
       });
     });
+  });
+
+  it("disables encode button without a PIN", async () => {
+    render(
+      <EncodePanel
+        imageData="base64data"
+        imageFormat="png"
+        onEncodedImage={mockOnEncodedImage}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("100 characters")).toBeInTheDocument();
+    });
+
+    fireEvent.change(
+      screen.getByPlaceholderText("Enter your secret message here..."),
+      { target: { value: "Secret message" } }
+    );
+
+    expect(screen.getByText("Encode Message")).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText("PIN"), {
+      target: { value: "1234" },
+    });
+
+    expect(screen.getByText("Encode Message")).toBeEnabled();
+  });
+
+  it("hides the PIN as it is typed", () => {
+    render(
+      <EncodePanel
+        imageData="base64data"
+        imageFormat="png"
+        onEncodedImage={mockOnEncodedImage}
+      />
+    );
+
+    expect(screen.getByLabelText("PIN")).toHaveAttribute("type", "password");
+  });
+
+  it("counts characters outside ASCII as their UTF-8 bytes", async () => {
+    render(
+      <EncodePanel
+        imageData="base64data"
+        imageFormat="png"
+        onEncodedImage={mockOnEncodedImage}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("100 characters")).toBeInTheDocument();
+    });
+
+    fireEvent.change(
+      screen.getByPlaceholderText("Enter your secret message here..."),
+      { target: { value: "é🙂" } }
+    );
+
+    expect(screen.getByText("6 / 100 characters")).toBeInTheDocument();
+  });
+});
+
+describe("utf8Length", () => {
+  it.each([
+    ["", 0],
+    ["abc", 3],
+    ["é", 2],
+    ["€", 3],
+    ["🙂", 4],
+  ])("counts %p as %p bytes", (text, expected) => {
+    expect(utf8Length(text)).toBe(expected);
   });
 });

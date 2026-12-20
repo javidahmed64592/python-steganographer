@@ -17,19 +17,10 @@ class ImageConfig(BaseModel):
     dct_quantization_factor: int = Field(default=10, description="Quantization factor for DCT coefficients", ge=1)
 
 
-class EncryptionConfig(BaseModel):
-    """Configuration model for encryption settings."""
-
-    private_key_size: int = Field(default=2048, description="Size of the RSA private key in bits", ge=1024)
-    iv_size: int = Field(default=16, description="Size of the AES initialization vector in bytes", ge=8)
-    aes_key_size: int = Field(default=32, description="Size of the AES key in bytes", ge=16)
-
-
 class SteganographerServerConfig(TemplateServerConfig):
     """Configuration model for the Steganographer Server."""
 
     image: ImageConfig = Field(default_factory=ImageConfig, description="Image processing configuration")
-    encryption: EncryptionConfig = Field(default_factory=EncryptionConfig, description="Encryption configuration")
 
 
 # Steganography Models
@@ -56,7 +47,9 @@ class PostDecodeResponse(BaseResponse):
 class PostCapacityResponse(BaseResponse):
     """Response model for checking image capacity for steganography."""
 
-    capacity_characters: int = Field(..., description="The capacity in characters for hiding data in a single channel")
+    capacity_characters: int = Field(
+        ..., description="The longest message that the image can hold, in UTF-8 bytes (one per ASCII character)"
+    )
 
 
 # API Request Models
@@ -65,7 +58,8 @@ class PostEncodeRequest(BaseModel):
 
     image_data: str = Field(..., description="Base64-encoded image bytes")
     output_format: str = Field(..., description="Output image format")
-    message: str = Field(..., description="The message to encode")
+    message: str = Field(..., description="The message to encode", min_length=1)
+    pin: str = Field(..., description="The PIN that is needed to decode the message", min_length=1)
     algorithm: AlgorithmType = Field(..., description="The steganography algorithm to use")
 
 
@@ -73,6 +67,7 @@ class PostDecodeRequest(BaseModel):
     """Request model for decoding data from an image."""
 
     image_data: str = Field(..., description="Base64-encoded image bytes")
+    pin: str = Field(..., description="The PIN that the message was encoded with", min_length=1)
     algorithm: AlgorithmType = Field(..., description="The steganography algorithm to use")
 
 
